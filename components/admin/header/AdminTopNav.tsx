@@ -143,11 +143,11 @@ export function AdminTopNav({
               type="button"
               onClick={onToggleSosAlarm}
               aria-pressed={sosAlarmArmed}
-              aria-label={sosAlarmArmed ? 'Turn off SOS alarm sound' : 'Turn on SOS alarm sound'}
+              aria-label={sosAlarmArmed ? 'Turn off alarm sound' : 'Turn on alarm sound'}
               title={
                 sosAlarmArmed
-                  ? 'SOS alarm on — click to silence it'
-                  : 'SOS alarm off — click to arm it'
+                  ? 'Alarm sound on — click to turn it off'
+                  : 'Alarm sound off — click to turn it on'
               }
               className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
                 sosAlarmArmed
@@ -160,8 +160,8 @@ export function AdminTopNav({
               ) : (
                 <VolumeX className="size-4 shrink-0" />
               )}
-              <span className="hidden xl:inline">
-                {sosAlarmArmed ? 'SOS alarm on' : 'SOS alarm off'}
+              <span className="whitespace-nowrap">
+                {sosAlarmArmed ? 'Alarm sound on' : 'Alarm sound off'}
               </span>
             </button>
           )}

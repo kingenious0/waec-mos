@@ -77,8 +77,12 @@ import {
 import { SystemSettingsTab } from '@/components/admin/settings/SystemSettingsTab'
 import { SafetyCenter } from '@/components/admin/safety/SafetyCenter'
 import { TimetablePanel } from '@/components/admin/timetable/TimetablePanel'
-import { FieldGroupsPanel } from '@/components/admin/groups/FieldGroupsPanel'
+import {
+  FieldGroupsPanel,
+  type FieldGroupsToast,
+} from '@/components/admin/groups/FieldGroupsPanel'
 import type { NotificationItem } from '@/components/admin/notifications/NotificationsPopover'
+import { subscribeToDataChanges } from '@/lib/client/data-events'
 import {
   DEFAULT_SYSTEM_SETTINGS,
   parseGeofenceRadiusMeters,
@@ -257,6 +261,15 @@ export default function AdminPage() {
   )
   const [sheetSnap, setSheetSnap] = useState<'peek' | 'half' | 'full'>('peek')
   const [feedback, setFeedback] = useState('')
+  const [feedbackAction, setFeedbackAction] = useState<FieldGroupsToast['action'] | null>(null)
+  const [feedbackStamp, setFeedbackStamp] = useState(0)
+
+  const showToast = useCallback((toast: FieldGroupsToast) => {
+    setFeedback(toast.message)
+    setFeedbackAction(toast.action || null)
+    // A repeated message must still restart its timer.
+    setFeedbackStamp((stamp) => stamp + 1)
+  }, [])
 
   // One clear gesture to arm or silence the SOS alarm tone. It lives in the
   // top bar (with the alerts bell), never floating over the live map.
@@ -482,12 +495,24 @@ export default function AdminPage() {
     return () => clearInterval(timer)
   }, [session, pollIntervalMs, loadDashboardData])
 
-  // Auto-dismiss feedback toast after 5s
+  // A school-assignment toast with Undo stays for 6s; ordinary feedback for 5s.
   useEffect(() => {
     if (!feedback) return
-    const t = setTimeout(() => setFeedback(''), 5000)
+    const t = setTimeout(() => {
+      setFeedback('')
+      setFeedbackAction(null)
+    }, feedbackAction ? 6000 : 5000)
     return () => clearTimeout(t)
-  }, [feedback])
+  }, [feedback, feedbackAction, feedbackStamp])
+
+  // A completed school change touches the group, live map and officer plan.
+  // Every data owner refetches from the database on this one quiet signal.
+  useEffect(() => {
+    if (!session) return
+    return subscribeToDataChanges(() => {
+      void loadDashboardData(true)
+    })
+  }, [session, loadDashboardData])
 
   const handleSignOut = useCallback(() => {
     signOutEverywhere().finally(() => {
@@ -1729,9 +1754,26 @@ export default function AdminPage() {
                   <CheckCircle2 className="size-4 shrink-0 text-[#10B981]" />
                 )}
                 <span className="truncate">{feedback}</span>
+                {feedbackAction && /Undo/.test(feedback) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      feedbackAction.onClick()
+                      setFeedback('')
+                      setFeedbackAction(null)
+                    }}
+                    className="shrink-0 rounded-lg border border-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer min-h-11"
+                  >
+                    {feedbackAction.label}
+                  </button>
+                )}
                 <button
-                  onClick={() => setFeedback('')}
-                  className="ml-2 text-slate-400 hover:text-white cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    setFeedback('')
+                    setFeedbackAction(null)
+                  }}
+                  className="ml-2 text-slate-400 hover:text-white cursor-pointer min-h-11"
                   aria-label="Dismiss notification"
                 >
                   <X className="size-3.5" />
@@ -2711,7 +2753,9 @@ export default function AdminPage() {
           {/* ========================================================= */}
           {/* TAB 7: FIELD GROUPS — region, leader and each school by day */}
           {/* ========================================================= */}
-          {activeTab === 'groups' && <FieldGroupsPanel onFeedback={setFeedback} />}
+          {activeTab === 'groups' && (
+            <FieldGroupsPanel onFeedback={setFeedback} onToast={showToast} />
+          )}
 
           {/* ========================================================= */}
           {/* TAB 8: SYSTEM SETTINGS VIEW */}

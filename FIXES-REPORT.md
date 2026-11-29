@@ -250,6 +250,25 @@ HQ sign-in currently stops at **identifier + password**. The 6-digit SMS second 
 - Not enforced for now: the second factor.
 - **To restore:** set `TEMPORARY_SMS_CODE_OFF` to `false` (or delete the flag and its `if` line), then push. The settings toggle and `/api/auth/verify-sms` are untouched and resume working immediately.
 
+### 8.3 Field groups school-assignment panel: honest row states
+
+The school-assignment panel now shows exactly what happened to each officer's school, using only database-backed groups, officers, regions and centres.
+
+- **Five real row states:** `idle`, `dirty`, `saving`, `saved`, `error`. Save is disabled until the chosen school differs from the saved school. A click sets `Saving…` with a spinner, disables the controls and blocks a second request. Success turns the row read-only with a check, the school name and **Change**; failure keeps the chosen school and shows “Couldn't save. Check your connection.” with **Try again** and no green toast.
+- **Close and focus rules:** after a save the panel closes when every officer has a school; otherwise it stays open and focuses the next officer. Closing returns focus to the opener, and Esc/close on a dirty row asks “Leave without saving?” before discarding the edit. Day changes use the same guard.
+- **Undo:** the toast reads “School set for <officer> · Undo”, stays for 6 seconds, and writes the previous school back through the assignments API (or removes a first school). Removing a school and removing an officer from the group also offer Undo; the removal dialog names the officer.
+- **Plain language and access:** **Clear** is now **Remove school**; the officer removal control is labelled **Remove from group**; the crown has a “Leader” tooltip; icon buttons have `aria-label`; date labels read “Today, 29 Nov” / “Tomorrow, 30 Nov” / “Mon, 1 Dec” with Today, Tomorrow and date-picker controls; disabled Add officer / Assign all show “Choose an officer first” / “Choose a school first”; `aria-live` announces “School saved for <officer>”; spinners and scrolling respect `prefers-reduced-motion`.
+- **One refresh signal:** successful database changes call `announceDataChanged()`. The dashboard/fleet map and timetable deployments refetch from the database, so the group card, live map and officer plan cannot disagree after a save or Undo.
+- **Header alarm is unmistakable:** both desktop and mobile controls now read **Alarm sound off** / **Alarm sound on**; one tap toggles it. The muted state is never an unexplained icon alone.
+
+`DESIGN.md` still requires semantic tokens and shadcn primitives only. This request was explicitly a behaviour pass with no redesign, so the existing inline hex values, arbitrary Tailwind sizing and hand-rolled controls in this older panel were left in place rather than silently restyled. Tokenising and migrating the panel to `components/ui/*` remains a separate design task.
+
+Tests added in `tests/school-assignment-ui.test.ts` and `tests/field-groups-panel.test.tsx`: save-disabled-until-changed, one request on double click, close-when-complete, stay-open-and-focus-next, failure-keeps-data, Undo-restores-through-API, dirty-close guard, keyboard-only open/Escape/focus restoration, plus reducer, sync and Ghana date-label rules. Vitest now runs `.test.tsx` with jsdom.
+
+Evidence: `artifacts/school-assignment-evidence/01-idle.png`, `02-dirty.png`, `03-saving.png`, `04-saved.png`, `05-error.png`, captured from the running production build against real WAEC database records; the test assignment used for the saved/saving evidence was removed again through **Remove school** before the browser was closed.
+
+Gates after this pass: `npx tsc --noEmit` clean, `npm test` **84/84 passing** (7 files), `npm run build` successful. Production verification remains HTTP-only; visual proof is the local screenshot set above.
+
 ---
 
 ## 9. Final statement

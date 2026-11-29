@@ -93,17 +93,26 @@ export function MobileTopBar({
             type="button"
             onClick={onToggleSosAlarm}
             aria-pressed={sosAlarmArmed}
-            aria-label={sosAlarmArmed ? 'Turn off SOS alarm sound' : 'Turn on SOS alarm sound'}
+            aria-label={sosAlarmArmed ? 'Turn off alarm sound' : 'Turn on alarm sound'}
             title={
-              sosAlarmArmed ? 'SOS alarm on — tap to silence it' : 'SOS alarm off — tap to arm it'
+              sosAlarmArmed
+                ? 'Alarm sound on — tap to turn it off'
+                : 'Alarm sound off — tap to turn it on'
             }
-            className={`size-11 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors cursor-pointer ${
               sosAlarmArmed
                 ? 'bg-rose-600/90 text-white'
                 : 'text-slate-300 hover:text-white hover:bg-white/5'
             }`}
           >
-            {sosAlarmArmed ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
+            {sosAlarmArmed ? (
+              <Volume2 className="size-4 shrink-0" />
+            ) : (
+              <VolumeX className="size-4 shrink-0" />
+            )}
+            <span className="whitespace-nowrap text-xs font-semibold">
+              {sosAlarmArmed ? 'Alarm sound on' : 'Alarm sound off'}
+            </span>
           </button>
         )}
 

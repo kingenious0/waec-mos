@@ -22,6 +22,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react'
+import { subscribeToDataChanges } from '@/lib/client/data-events'
 
 /* ------------------------------------------------------------------ */
 /* Types */
@@ -277,6 +278,16 @@ export function TimetablePanel() {
       loadDeployments(activeSeriesId)
     }
   }, [activeSeriesId, loadPapers, loadDeployments])
+
+  // School assignments are made in Field groups, but the officer plan is read
+  // here. Refresh deployments whenever the shared database-change signal fires.
+  useEffect(
+    () =>
+      subscribeToDataChanges(() => {
+        if (activeSeriesId) void loadDeployments(activeSeriesId)
+      }),
+    [activeSeriesId, loadDeployments],
+  )
 
   /* ---------------- Import flow ---------------- */
 
