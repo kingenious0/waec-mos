@@ -242,6 +242,14 @@ Create and edit forms still close only on a confirmed server response, and `runM
 - `npm test` — 65/65 passing
 - `npm run build` — successful; built chunks contain the new top-bar control and the `n/m with a school` counter, and no longer contain the old `top-[108px]` map overlay
 
+### Temporary: admin SMS code step switched off
+
+HQ sign-in currently stops at **identifier + password**. The 6-digit SMS second step is bypassed by a single flagged constant, `TEMPORARY_SMS_CODE_OFF`, at the top of `lib/auth/admin-2fa.ts` — there is no SMS provider configured on this deployment, so the code could never arrive and the super-admin account was locked out of its own dashboard.
+
+- Still enforced: password verification, per-account/IP lockout, active-status check, session issuance and the full `ADMIN_LOGIN` audit trail.
+- Not enforced for now: the second factor.
+- **To restore:** set `TEMPORARY_SMS_CODE_OFF` to `false` (or delete the flag and its `if` line), then push. The settings toggle and `/api/auth/verify-sms` are untouched and resume working immediately.
+
 ---
 
 ## 9. Final statement

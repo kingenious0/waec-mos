@@ -38,7 +38,20 @@ export async function findAdminByIdentifier(
   return rows[0]
 }
 
+/**
+ * TEMPORARY SWITCH — the SMS code step is OFF on this deployment right now.
+ *
+ * Why: there is no live SMS provider configured here, so the 6-digit code can
+ * never arrive and HQ was locked out of its own dashboard. The password check
+ * (with lockout) still runs exactly as before.
+ *
+ * TO RESTORE: set the flag below to `false` — or delete the flag and its
+ * `if` line. Nothing else needs to change.
+ */
+const TEMPORARY_SMS_CODE_OFF = true
+
 export async function isAdminSmsCheckEnabled(): Promise<boolean> {
+  if (TEMPORARY_SMS_CODE_OFF) return false
   if (!isLiveDatabase || !db) return true
   const rows = await db
     .select({ adminSmsCheck: schema.systemSettings.adminSmsCheck })
