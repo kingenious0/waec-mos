@@ -47,8 +47,6 @@ import {
   RefreshCw,
   MoreVertical,
   ChevronDown,
-  Volume2,
-  VolumeX,
 } from 'lucide-react'
 import type { UserAccount } from '@/lib/db'
 import type {
@@ -216,7 +214,7 @@ export default function AdminPage() {
     try {
       setSosAlarmArmed(window.localStorage.getItem('waec-sos-alarm') === 'on')
     } catch {
-      // No storage — the in-map toggle still works for this session.
+      // No storage — the top-bar toggle still works for this session.
     }
   }, [])
   const [selectedOfficer, setSelectedOfficer] = useState<FleetOfficer | null>(null)
@@ -259,6 +257,23 @@ export default function AdminPage() {
   )
   const [sheetSnap, setSheetSnap] = useState<'peek' | 'half' | 'full'>('peek')
   const [feedback, setFeedback] = useState('')
+
+  // One clear gesture to arm or silence the SOS alarm tone. It lives in the
+  // top bar (with the alerts bell), never floating over the live map.
+  const toggleSosAlarm = useCallback(() => {
+    const next = !sosAlarmArmed
+    setSosAlarmArmed(next)
+    try {
+      window.localStorage.setItem('waec-sos-alarm', next ? 'on' : 'off')
+    } catch {
+      // Session-only is fine.
+    }
+    setFeedback(
+      next
+        ? 'SOS alarm on. You will hear a loud tone when an officer calls for help.'
+        : 'SOS alarm silenced. New SOS alerts stay visual only.',
+    )
+  }, [sosAlarmArmed])
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -1595,6 +1610,8 @@ export default function AdminPage() {
             }}
             onOpenIncidents={() => setActiveTab('incidents')}
             onOpenSettings={() => setActiveTab('settings')}
+            sosAlarmArmed={sosAlarmArmed}
+            onToggleSosAlarm={toggleSosAlarm}
           />
         </div>
 
@@ -1667,6 +1684,8 @@ export default function AdminPage() {
           onOpenSettings={() => setActiveTab('settings')}
           onOpenProfile={() => router.push('/profile')}
           onSignOut={handleSignOut}
+          sosAlarmArmed={sosAlarmArmed}
+          onToggleSosAlarm={toggleSosAlarm}
         />
 
         {/* Undo-block toast */}
@@ -1690,7 +1709,12 @@ export default function AdminPage() {
         {/* Floating Feedback Toast */}
         {feedback &&
           (() => {
-            const isError = /fail|error|invalid|cannot|unable/i.test(feedback)
+            // Anything that reads like a blocked action must not look like a
+            // green success — a "validation" toast in green feels like a lie.
+            const isError =
+              /fail|error|invalid|cannot|could not|unable|choose|enter|required|missing|already|not found|not connected|is not|denied|^add |no officers|no account/i.test(
+                feedback,
+              )
             return (
               <div
                 className={`absolute top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-mono shadow-2xl animate-in fade-in slide-in-from-top-2 max-w-[90vw] ${
@@ -1737,39 +1761,6 @@ export default function AdminPage() {
                   summary={fleetSummary}
                   exceptions={fleetExceptions}
                 />
-
-                {/* SOS sound is off until this controller arms it — one clear gesture. */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !sosAlarmArmed
-                    setSosAlarmArmed(next)
-                    try {
-                      window.localStorage.setItem('waec-sos-alarm', next ? 'on' : 'off')
-                    } catch {
-                      // Session-only is fine.
-                    }
-                    setFeedback(
-                      next
-                        ? 'SOS alarm on. You will hear a loud tone when an officer calls for help.'
-                        : 'SOS alarm silenced. New SOS alerts stay visual only.',
-                    )
-                  }}
-                  aria-pressed={sosAlarmArmed}
-                  aria-label={
-                    sosAlarmArmed ? 'Turn off SOS alarm sound' : 'Turn on SOS alarm sound'
-                  }
-                  className={`absolute z-20 flex h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-xl transition cursor-pointer right-3 top-[108px] lg:right-4 lg:top-auto lg:bottom-4 ${
-                    sosAlarmArmed
-                      ? 'border-rose-500/60 bg-rose-600/90 text-white'
-                      : 'border-[#2A3048] bg-[#0C0F17]/92 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {sosAlarmArmed ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-                  <span className="hidden sm:inline">
-                    {sosAlarmArmed ? 'SOS alarm on' : 'Turn on SOS alarm'}
-                  </span>
-                </button>
 
                 {/* Unresolved SOS banner — mobile only, above the map */}
                 {mapSosOfficer && (

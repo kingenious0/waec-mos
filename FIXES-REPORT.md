@@ -211,6 +211,39 @@ The interface was audited with the `unslop` skill and moved to one deliberate di
 
 ---
 
-## 8. Final statement
+## 8. Field-report fixes (admin, post-launch)
+
+Two problems reported from live use of `waec-mos-prd.vercel.app` were traced to the code and fixed without touching any database rule.
+
+### 8.1 The SOS alarm toggle no longer floats over the live map
+
+The arm/silence pill used to be absolutely positioned on the map canvas (`right-3 top-[108px]` on mobile, bottom-right on desktop), where it sat among the map controls and read as an unexplained overlay.
+
+- It now lives in the **admin chrome**, next to the alerts bell: a labelled control in `AdminTopNav` (text label from 1280 px up, icon with tooltip below that) and an icon control in `MobileTopBar` for phones.
+- Behaviour is unchanged and still explicit: one gesture arms or silences the tone, the choice persists in `waec-sos-alarm`, and the toast still spells out what happened ("SOS alarm on. You will hear a loud tone when an officer calls for help.").
+- Because the control is global chrome rather than a map overlay, it is reachable from every admin tab, not only the map, and it can never overlap a map control again.
+- The mobile top bar title/badge area now clips instead of overlapping the buttons on narrow phones.
+
+### 8.2 Group saves now show their result instead of only a toast
+
+The field-groups screen did save to the database — the green "School saved for this officer." toast and the `Saved` badge were both real — but the change was easy to miss: the button gave no busy feedback, the dropdown kept the local pick even if the write had failed, and nothing marked which card changed.
+
+- **Busy state:** `Save` → `Saving…` and `Assign all` → `Assigning…` with a spinner while the request is in flight; every button in the panel stays disabled until the refresh finishes.
+- **Card flash:** after any successful create, edit, member change, school assign or clear, the affected group card is outlined in the confirmed-green token for 2.6 s and scrolled into view if it was off screen — the eye lands on the change.
+- **Server truth drives the row:** on success the local selection (`centerByRow`, `bulkCenterByGroup`) is cleared, so the dropdown shows what the database actually holds. If a write ever failed, the row would visibly revert instead of pretending it saved.
+- **At-a-glance count:** each card now shows `n/m with a school` for the selected date, turning green only when every officer in the group has one.
+- **Honest toasts:** validation messages such as "Choose a school first." and "Enter a group name and choose its region." were rendering as green successes; the admin feedback classifier now treats blocked actions as errors, so a green toast always means the database changed.
+
+Create and edit forms still close only on a confirmed server response, and `runMutation` now returns that response so closing, flashing and refreshing can never happen on a failed write.
+
+### Gates after these fixes
+
+- `npx tsc --noEmit` — clean
+- `npm test` — 65/65 passing
+- `npm run build` — successful; built chunks contain the new top-bar control and the `n/m with a school` counter, and no longer contain the old `top-[108px]` map overlay
+
+---
+
+## 9. Final statement
 
 The system now covers the full WAEC field loop: HQ creates groups and links them to regions; leaders assign each officer to a school per day; the APK/PWA streams location into one shared arrival engine; check-in confirms presence; HQ sees only real exceptions; and a rare proof request resolves to the exact watermarked photo. The unslop pass removes fake and decorative UI without altering DB-backed operations. All light wrapper code is in the APK — rules are not duplicated — and every delivered gate passed before push.

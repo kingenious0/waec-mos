@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -121,6 +121,27 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
   const [bulkCenterByGroup, setBulkCenterByGroup] = useState<Record<string, string>>({})
   const [centerByRow, setCenterByRow] = useState<Record<string, string>>({})
 
+  // The card that just changed — outlined for a moment so the admin can see
+  // exactly where the save landed instead of hunting for it.
+  const [flashId, setFlashId] = useState<string | null>(null)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const flashCard = useCallback((groupId: string) => {
+    setFlashId(groupId)
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlashId(null), 2600)
+    setTimeout(() => {
+      document
+        .querySelector(`[data-group-card="${CSS.escape(groupId)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }, 60)
+  }, [])
+  useEffect(
+    () => () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+    },
+    [],
+  )
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -155,12 +176,17 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
   const centersForGroup = (group: FieldGroup) =>
     centers.filter((c) => c.regionId === group.regionId)
 
+  /**
+   * Runs one write, refreshes the screen from the database, and returns the
+   * server response — or null when nothing was saved. Callers use that to
+   * close forms and flash the card, so a toast is never the only proof.
+   */
   const runMutation = async (
     key: string,
     url: string,
     init: RequestInit,
     successMessage: string,
-  ) => {
+  ): Promise<Record<string, any> | null> => {
     setBusy(key)
     setError('')
     try {
@@ -169,12 +195,12 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       if (!res.ok) throw new Error(json?.error || 'That change could not be saved.')
       notify(successMessage)
       await load()
-      return true
+      return json && typeof json === 'object' ? json : {}
     } catch (err) {
       const message = err instanceof Error ? err.message : 'That change could not be saved.'
       setError(message)
       notify(message)
-      return false
+      return null
     } finally {
       setBusy(null)
     }
@@ -186,7 +212,7 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       notify('Enter a group name and choose its region.')
       return
     }
-    const ok = await runMutation(
+    const created = await runMutation(
       'create',
       '/api/field/groups',
       {
@@ -200,9 +226,11 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       },
       `${draft.name.trim()} created.`,
     )
-    if (ok) {
+    if (created) {
       setDraft({ name: '', regionId: '', leaderOfficerId: '' })
       setShowCreate(false)
+      const createdId = typeof created.group?.id === 'string' ? created.group.id : ''
+      if (createdId) flashCard(createdId)
     }
   }
 
@@ -211,7 +239,7 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       notify('Enter a group name and choose its region.')
       return
     }
-    const ok = await runMutation(
+    const updated = await runMutation(
       `edit-${group.id}`,
       '/api/field/groups',
       {
@@ -226,7 +254,10 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       },
       `${group.name} updated.`,
     )
-    if (ok) setEditingId(null)
+    if (updated) {
+      setEditingId(null)
+      flashCard(group.id)
+    }
   }
 
   const deleteGroup = async (group: FieldGroup) => {
@@ -250,7 +281,7 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
     officerId: string,
     action: 'add' | 'remove' | 'make-leader',
   ) => {
-    await runMutation(
+    const result = await runMutation(
       `member-${officerId}`,
       '/api/field/groups/members',
       {
@@ -264,6 +295,7 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
         ? 'Officer removed from the group.'
         : 'Officer added to the group.',
     )
+    if (result) flashCard(group.id)
     if (action === 'add') {
       setAddByGroup((prev) => ({ ...prev, [group.id]: '' }))
     }
@@ -274,7 +306,7 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       notify('Choose a school first.')
       return
     }
-    await runMutation(
+    const result = await runMutation(
       `assign-${group.id}-${officerId || 'all'}`,
       '/api/field/groups/assignments',
       {
@@ -291,10 +323,28 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
         ? 'School saved for this officer.'
         : `All ${group.members.length} officers assigned.`,
     )
+    if (result) {
+      flashCard(group.id)
+      // Drop the local pick so the row is driven by what the database says.
+      setCenterByRow((prev) => {
+        if (!officerId) return prev
+        const key = `${group.id}:${officerId}`
+        if (!(key in prev)) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      setBulkCenterByGroup((prev) => {
+        if (officerId || !(group.id in prev)) return prev
+        const next = { ...prev }
+        delete next[group.id]
+        return next
+      })
+    }
   }
 
   const clearSchool = async (group: FieldGroup, officerId: string) => {
-    await runMutation(
+    const result = await runMutation(
       `clear-${officerId}`,
       `/api/field/groups/assignments?groupId=${encodeURIComponent(
         group.id,
@@ -302,6 +352,16 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
       { method: 'DELETE' },
       'School cleared for this day.',
     )
+    if (result) {
+      flashCard(group.id)
+      setCenterByRow((prev) => {
+        const key = `${group.id}:${officerId}`
+        if (!(key in prev)) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+    }
   }
 
   const renderGroupForm = (mode: 'create' | 'edit', group?: FieldGroup) => {
@@ -495,10 +555,18 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
                   !group.members.some((m) => m.id === o.id) &&
                   (!o.regionId || o.regionId === group.regionId),
               )
+              const assignedCount = group.members.filter((m) =>
+                group.assignments.some((a) => a.officerId === m.id),
+              ).length
               return (
                 <section
                   key={group.id}
-                  className="rounded-2xl border border-[#22263C] bg-[#11131F] p-4 space-y-4 min-w-0"
+                  data-group-card={group.id}
+                  className={`rounded-2xl border bg-[#11131F] p-4 space-y-4 min-w-0 transition-colors duration-500 ${
+                    flashId === group.id
+                      ? 'border-status-ok/70 ring-1 ring-status-ok/40'
+                      : 'border-[#22263C]'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -623,7 +691,20 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
                   </div>
 
                   <div className="space-y-2 border-t border-[#1E2438] pt-3">
-                    <p className="text-xs font-semibold text-slate-500">Schools for {date}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-500">Schools for {date}</p>
+                      {group.members.length > 0 && (
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                            assignedCount === group.members.length
+                              ? 'border-status-ok/30 bg-status-ok/10 text-status-ok'
+                              : 'border-[#22263C] bg-[#11131F] text-slate-400'
+                          }`}
+                        >
+                          {assignedCount}/{group.members.length} with a school
+                        </span>
+                      )}
+                    </div>
                     {groupCenters.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-[#22263C] px-3 py-3 text-xs text-amber-300/90">
                         No centres in this region yet. Register a centre in{' '}
@@ -656,9 +737,18 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
                             onClick={() =>
                               void assignSchool(group, undefined, bulkCenterByGroup[group.id])
                             }
-                            className={`${buttonClass} bg-[#1E2B7B] text-white hover:bg-[#263699]`}
+                            className={`${buttonClass} ${
+                              busy === `assign-${group.id}-all`
+                                ? 'bg-[#16205e]'
+                                : 'bg-[#1E2B7B] hover:bg-[#263699]'
+                            } text-white`}
                           >
-                            Assign all
+                            {busy === `assign-${group.id}-all` ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <School className="size-4" />
+                            )}
+                            {busy === `assign-${group.id}-all` ? 'Assigning…' : 'Assign all'}
                           </button>
                         </div>
 
@@ -713,10 +803,21 @@ export function FieldGroupsPanel({ onFeedback }: FieldGroupsPanelProps) {
                                       type="button"
                                       disabled={busy !== null || !selected}
                                       onClick={() => void assignSchool(group, member.id, selected)}
-                                      className={`${buttonClass} bg-[#3b57f0] text-white hover:bg-[#4b65ff]`}
+                                      aria-label={`Save school for ${member.name}`}
+                                      className={`${buttonClass} ${
+                                        busy === `assign-${group.id}-${member.id}`
+                                          ? 'bg-[#263699]'
+                                          : 'bg-[#3b57f0] hover:bg-[#4b65ff]'
+                                      } text-white`}
                                     >
-                                      <School className="size-4" />
-                                      Save
+                                      {busy === `assign-${group.id}-${member.id}` ? (
+                                        <Loader2 className="size-4 animate-spin" />
+                                      ) : (
+                                        <School className="size-4" />
+                                      )}
+                                      {busy === `assign-${group.id}-${member.id}`
+                                        ? 'Saving…'
+                                        : 'Save'}
                                     </button>
                                     {assigned && (
                                       <button

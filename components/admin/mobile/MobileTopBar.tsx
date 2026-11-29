@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Bell, User, Settings, LogOut } from 'lucide-react'
+import { Bell, User, Settings, LogOut, Volume2, VolumeX } from 'lucide-react'
 import type { SessionData } from '@/lib/auth/session'
 import {
   NotificationsPopover,
@@ -25,6 +25,8 @@ interface MobileTopBarProps {
   onOpenSettings?: () => void
   onOpenProfile?: () => void
   onSignOut?: () => void
+  sosAlarmArmed?: boolean
+  onToggleSosAlarm?: () => void
 }
 
 /**
@@ -47,6 +49,8 @@ export function MobileTopBar({
   onOpenSettings,
   onOpenProfile,
   onSignOut,
+  sosAlarmArmed = false,
+  onToggleSosAlarm,
 }: MobileTopBarProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false)
@@ -64,7 +68,7 @@ export function MobileTopBar({
 
   return (
     <header className="lg:hidden h-[60px] shrink-0 border-b border-[#22263C] bg-[#0B0D14] px-4 flex items-center justify-between gap-3 select-none z-20 relative">
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0 overflow-hidden">
         <h1 className="text-lg font-semibold text-white tracking-tight whitespace-nowrap">
           {title}
         </h1>
@@ -83,6 +87,26 @@ export function MobileTopBar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {/* SOS alarm arm/silence — chrome control, never over the map. */}
+        {onToggleSosAlarm && (
+          <button
+            type="button"
+            onClick={onToggleSosAlarm}
+            aria-pressed={sosAlarmArmed}
+            aria-label={sosAlarmArmed ? 'Turn off SOS alarm sound' : 'Turn on SOS alarm sound'}
+            title={
+              sosAlarmArmed ? 'SOS alarm on — tap to silence it' : 'SOS alarm off — tap to arm it'
+            }
+            className={`size-11 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+              sosAlarmArmed
+                ? 'bg-rose-600/90 text-white'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            {sosAlarmArmed ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
+          </button>
+        )}
+
         {/* Bell with unread dot */}
         <button
           type="button"

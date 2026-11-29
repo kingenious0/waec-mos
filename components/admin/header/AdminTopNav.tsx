@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Menu, Bell, Search, User } from 'lucide-react'
+import { Menu, Bell, Search, User, Volume2, VolumeX } from 'lucide-react'
 import type { SessionData } from '@/lib/auth/session'
 import {
   NotificationsPopover,
@@ -24,6 +24,8 @@ interface AdminTopNavProps {
   notificationsLoading?: boolean
   onMarkAllRead?: () => Promise<void> | void
   unreadAlertsCount?: number
+  sosAlarmArmed?: boolean
+  onToggleSosAlarm?: () => void
 }
 
 export function AdminTopNav({
@@ -42,6 +44,8 @@ export function AdminTopNav({
   notificationsLoading = false,
   onMarkAllRead,
   unreadAlertsCount = 0,
+  sosAlarmArmed = false,
+  onToggleSosAlarm,
 }: AdminTopNavProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
 
@@ -132,6 +136,35 @@ export function AdminTopNav({
               /
             </kbd>
           </div>
+
+          {/* SOS alarm arm/silence — chrome control, never over the map. */}
+          {onToggleSosAlarm && (
+            <button
+              type="button"
+              onClick={onToggleSosAlarm}
+              aria-pressed={sosAlarmArmed}
+              aria-label={sosAlarmArmed ? 'Turn off SOS alarm sound' : 'Turn on SOS alarm sound'}
+              title={
+                sosAlarmArmed
+                  ? 'SOS alarm on — click to silence it'
+                  : 'SOS alarm off — click to arm it'
+              }
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
+                sosAlarmArmed
+                  ? 'border-rose-500/60 bg-rose-600/90 text-white hover:bg-rose-500'
+                  : 'border-border/80 bg-[#111420] text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {sosAlarmArmed ? (
+                <Volume2 className="size-4 shrink-0" />
+              ) : (
+                <VolumeX className="size-4 shrink-0" />
+              )}
+              <span className="hidden xl:inline">
+                {sosAlarmArmed ? 'SOS alarm on' : 'SOS alarm off'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
