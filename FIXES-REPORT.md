@@ -269,6 +269,23 @@ Evidence: `artifacts/school-assignment-evidence/01-idle.png`, `02-dirty.png`, `0
 
 Gates after this pass: `npx tsc --noEmit` clean, `npm test` **84/84 passing** (7 files), `npm run build` successful. Production verification remains HTTP-only; visual proof is the local screenshot set above.
 
+### 8.4 Centre now travels from the Groups panel to every screen
+
+Assigning a school in the Field groups panel updated the group card, but the officer list still showed **No centre** and the officer's own profile still showed an old static centre — the writes and the reads were looking at different tables.
+
+- **One resolver:** new `lib/field/officer-centre.ts` answers "which centre is this officer at today?" with a fixed order — the officer's own daily plan (`daily_school_assignments`), else the group's plan for that day, else the deployment (that-day override, then series anchor), else the legacy check-in row. The pure rule (`pickOfficerCentre`) is exported so tests can pin it down without a database; `resolveOfficerCentreMap` batches the directory, `resolveOfficerVenue` adds coordinates and the geofence radius.
+- **Reads through the resolver:** `/api/officers` (admin officer badges and filters), `/api/auth/me` and the officer branch of `/api/auth/login` (the session every screen renders), `/api/fleet` (map marker venue and planned school), `/api/field/checkin` (geofence radius and the centre written to the shift row) and `/api/field/telemetry` (outside-geofence alert wording and audit line). `/api/field/duty` already read plan-first and was aligned so the officer's own row beats the group's row.
+- **Profile modal is honest:** the centre picker was dead UI — `/api/profile` never persisted `assignedCenterCode`, so it looked editable and did nothing. It is now a read-only **Centre for today** block fed from today's duty venue (falling back to the session, which now resolves through the same helper), with the plain line "Command sets your school — it appears here as soon as HQ assigns it." Admin passes the officer's current centre instead of the full centre list; only fields the API actually accepts are sent on save.
+- **Nothing invented:** when the database genuinely has no plan, deployment or check-in for an officer, the resolver returns `null` and the screens show their honest "No centre assigned for today yet" / "No Venue Assigned" states instead of an older value.
+
+`DESIGN.md` conflict: none — the new block reuses the modal's existing rounded-2xl/rounded-xl card pattern, 12–16 px radii, 44–48 px targets and the `#3b57f0` action colour already used by Save Changes; no redesign was attempted.
+
+Tests added in `tests/officer-centre.test.ts`: today's own plan beats group plan, deployment and legacy check-in; group plan only when the officer has no row of their own; deployment beats legacy; check-in is last; `null` when the database knows nothing.
+
+Production verification was HTTP-only: 22 checks against `https://waec-mos-prd.vercel.app` — 8 public pages, unauthenticated APIs blocked (401), CSRF Origin check (403), officer login, `/api/auth/me`, `/api/field/duty` venue matching the session centre, admin login, `/api/officers`, `/api/fleet`, `/api/field/groups` — all passing, with officer session, duty venue, admin list and fleet all reporting **Kumasi Wesley Girls' Senior High School (10103)** from the database. The in-app browser was used only to capture the required visual proof: `artifacts/officer-centre-evidence/01-admin-officers-centre.png` (admin **Officers** tab showing both officers with that centre instead of "No centre") and `artifacts/officer-centre-evidence/02-officer-profile-centre.png` (the officer's **Officer Profile** modal showing "Centre for today — Kumasi Wesley Girls' Senior High School (10103)"). Both accounts were signed out afterwards.
+
+Gates before push: `npx tsc --noEmit` clean, `npm test` **89/89 passing** (8 files), `npm run build` successful. Commit `1b5d272`.
+
 ---
 
 ## 9. Final statement
