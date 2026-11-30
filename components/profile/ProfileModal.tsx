@@ -12,8 +12,11 @@ interface ProfileModalProps {
   onDutyStatus?: string
   onSave?: (updated: Partial<SessionData>) => Promise<boolean | void> | boolean | void
   onLogout?: () => void
-  /** Registered exam centres — renders the centre picker for field officers */
-  examCenters?: Array<{ id?: string; code: string; name: string }>
+  /**
+   * The officer's centre for today, read from the database (daily school plan,
+   * deployment or check-in). Falls back to session.assignedCenter when omitted.
+   */
+  currentCentre?: { name: string; code?: string } | null
 }
 
 export function ProfileModal({
@@ -23,7 +26,7 @@ export function ProfileModal({
   onDutyStatus,
   onSave,
   onLogout,
-  examCenters,
+  currentCentre,
 }: ProfileModalProps) {
   const [mounted, setMounted] = useState(false)
   const [showPin, setShowPin] = useState(false)
@@ -35,7 +38,6 @@ export function ProfileModal({
   const [pin, setPin] = useState('')
   const [bio, setBio] = useState('')
   const [photo, setPhoto] = useState<string>('')
-  const [assignedCenterCode, setAssignedCenterCode] = useState('')
   const [isSaved, setIsSaved] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -56,7 +58,6 @@ export function ProfileModal({
       setStaffId(session.staffId || '')
       setPin(session.pin || '')
       setPhoto(session.photo || '')
-      setAssignedCenterCode(session.assignedCenterCode || '')
       setBio(session.bio || '')
       setIsSaved(false)
       setIsSaving(false)
@@ -72,6 +73,12 @@ export function ProfileModal({
   const statusLabel =
     onDutyStatus ||
     (session.status === 'ACTIVE' ? 'Active' : session.status === 'REVOKED' ? 'Blocked' : 'Offline')
+
+  // Today's centre, straight from the database — never edited inside this modal.
+  const sessionCentreName =
+    session.assignedCenter && session.assignedCenter !== 'Unassigned' ? session.assignedCenter : ''
+  const centreName = currentCentre?.name || sessionCentreName
+  const centreCode = currentCentre?.code || session.assignedCenterCode || ''
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -100,12 +107,6 @@ export function ProfileModal({
       email,
       phone,
       ...(session.role === 'FIELD_OFFICER' ? { pin } : {}),
-      ...(examCenters ? { assignedCenterCode: assignedCenterCode || '' } : {}),
-      ...(examCenters
-        ? {
-            assignedCenter: examCenters.find((c) => c.code === assignedCenterCode)?.name || '',
-          }
-        : {}),
       photo,
       bio,
     }
@@ -380,34 +381,27 @@ export function ProfileModal({
                 )}
               </div>
 
-              {/* Duty Assignment & Exam Paper Schedule (Field Officers Only) */}
+              {/* Today's centre — read-only, resolved by HQ's daily school plan */}
               {session.role === 'FIELD_OFFICER' && (
-                <>
-                  {/* Assigned centre picker — shown only when provided by the dossier (admin) flow */}
-                  {examCenters && examCenters.length > 0 && (
-                    <div className="rounded-2xl border border-[#22263C] bg-[#0E1220] p-3.5 space-y-2">
-                      <span className="text-xs font-medium text-slate-300 flex items-center gap-2">
-                        <Building2 className="size-4" />
-                        <span>Assigned centre</span>
-                      </span>
-                      <select
-                        value={assignedCenterCode}
-                        onChange={(e) => setAssignedCenterCode(e.target.value)}
-                        className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white focus:outline-hidden focus:border-sky-400 transition-colors font-sans"
-                      >
-                        <option value="">No centre yet</option>
-                        {examCenters.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.name} ({c.code})
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-xs text-slate-500">
-                        Picking “No centre yet” removes the assignment on save.
-                      </p>
-                    </div>
-                  )}
-                </>
+                <div className="rounded-2xl border border-[#22263C] bg-[#0E1220] p-3.5 space-y-2">
+                  <span className="text-xs font-medium text-slate-300 flex items-center gap-2">
+                    <Building2 className="size-4" />
+                    <span>Centre for today</span>
+                  </span>
+                  <div className="rounded-xl border border-[#22263C] bg-[#0A0D17] px-3 py-3 text-xs text-white">
+                    {centreName ? (
+                      <>
+                        <span className="font-medium">{centreName}</span>
+                        {centreCode ? <span className="text-slate-400"> ({centreCode})</span> : null}
+                      </>
+                    ) : (
+                      <span className="text-slate-400">No centre assigned for today yet</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Command sets your school — it appears here as soon as HQ assigns it.
+                  </p>
+                </div>
               )}
 
               {/* Row 5: Notes / Bio (0/200 characters) */}

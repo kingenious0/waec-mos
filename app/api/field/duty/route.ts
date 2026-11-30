@@ -124,8 +124,10 @@ export async function GET(request: Request) {
     const isDeployed = activeDeployments.length > 0
     const deployment = activeDeployments[0] || null
 
-    // Today's plan (group rotation) — the leader or officer picks today's school.
-    // A plan set for today overrides the deployment anchor for the day.
+    // Today's plan — the officer's own row first (the Groups panel, a leader
+    // or the officer writes it), then the group's plan for officers with no row
+    // of their own. Either way, a plan set for today overrides the deployment
+    // anchor for the day. Same precedence as lib/field/officer-centre.ts.
     const planRows = await db
       .select({
         centerId: schema.dailySchoolAssignments.centerId,
@@ -159,10 +161,10 @@ export async function GET(request: Request) {
         .limit(1)
       groupCenterId = groupPlan[0]?.centerId || null
     }
-    const effectivePlanCenterId = groupCenterId || planCenterId || null
+    const effectivePlanCenterId = planCenterId || groupCenterId || null
 
     // Venue — today's plan wins, then the winning deployment's centre.
-    // Group plan takes priority over individual officer plan.
+    // The officer's own row comes first; the group's row is only a fallback.
     let venue: any = null
     if (effectivePlanCenterId || deployment?.centerId) {
       const venueCenterId = effectivePlanCenterId || deployment?.centerId as string

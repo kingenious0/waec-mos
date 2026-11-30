@@ -5,6 +5,7 @@ import { parseBatteryThresholdPct, parseGeofenceRadiusMeters } from '@/lib/setti
 import { recordAuditLog } from '@/lib/db/audit'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
 import { isImpossibleMovement } from '@/lib/field/geo'
+import { resolveOfficerVenue } from '@/lib/field/officer-centre'
 import { and, desc, eq, gte } from 'drizzle-orm'
 import { telemetrySchema } from '@/lib/validation-schemas'
 
@@ -64,6 +65,15 @@ export async function POST(request: Request) {
     const officer = users[0]
     const now = new Date()
 
+    // Centre truth comes from the database: today's daily plan (the officer's
+    // own row, else the group's), then the deployment, then a legacy check-in
+    // row — the same order as /api/field/duty and check-in, so the geofence
+    // alert measures and names today's school, not a stale one.
+    const todayStr = now.toISOString().slice(0, 10)
+    const venue = await resolveOfficerVenue(officerId, todayStr)
+    const centreName = venue?.name || officer.centerName || 'Unassigned'
+    const centreRadius = venue?.radiusMeters || officer.centerRadius || null
+
     const userUpdates: Record<string, unknown> = {
       lastPingAt: now,
       updatedAt: now,
@@ -86,7 +96,7 @@ export async function POST(request: Request) {
     const settings = settingsRows[0]
     const lowBatteryPct = parseBatteryThresholdPct(settings?.lowBatteryThreshold)
     const defaultRadius = parseGeofenceRadiusMeters(settings?.geofenceRadius)
-    const effectiveRadius = officer.centerRadius || defaultRadius
+    const effectiveRadius = centreRadius || defaultRadius
 
     const tenMinsAgo = new Date(now.getTime() - 10 * 60 * 1000)
 
@@ -114,7 +124,7 @@ export async function POST(request: Request) {
           details: {
             message: `${officer.name} device battery dropped to ${Math.round(battery)}%`,
             battery: Math.round(battery),
-            centerName: officer.centerName || 'Unassigned',
+            centerName: centreName,
           },
         })
       }
@@ -148,9 +158,9 @@ export async function POST(request: Request) {
           entityType: 'assignments',
           entityId: officer.id,
           details: {
-            message: `${officer.name} moved ${Math.round(distanceMeters)}m outside ${officer.centerName || 'assigned center'} (${effectiveRadius}m limit)`,
+            message: `${officer.name} moved ${Math.round(distanceMeters)}m outside ${centreName} (${effectiveRadius}m limit)`,
             distanceMeters: Math.round(distanceMeters),
-            centerName: officer.centerName || 'Unassigned',
+            centerName: centreName,
           },
         })
       }
@@ -198,7 +208,7 @@ export async function POST(request: Request) {
               details: {
                 message: `${officer.name} location jumped ${jump.speedKmh} km/h — position treated as unreliable`,
                 speedKmh: jump.speedKmh,
-                centerName: officer.centerName || 'Unassigned',
+                centerName: centreName,
               },
             })
           }

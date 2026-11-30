@@ -3,6 +3,7 @@ import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { getSessionFromCookie } from '@/lib/auth/server-session'
+import { resolveOfficerCentre, loadCentresById } from '@/lib/field/officer-centre'
 
 export async function GET(request: NextRequest) {
   const session = await getSessionFromCookie(request)
@@ -40,6 +41,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Not signed in' }, { status: 401 })
   }
 
+  // Today's school plan (group first, then the officer's own), else the
+  // deployment, else any legacy check-in row — never a stale static value.
+  const centrePick = await resolveOfficerCentre(u.id)
+  const centreDetail = centrePick
+    ? (await loadCentresById([centrePick.centerId])).get(centrePick.centerId)
+    : undefined
+
   return NextResponse.json({
     user: {
       userId: u.id,
@@ -52,8 +60,8 @@ export async function GET(request: NextRequest) {
       region: u.regionName || 'Ashanti Region',
       group: u.groupName || 'Group 1',
       isGroupLeader: Boolean(u.isGroupLeader),
-      assignedCenter: u.centerName || 'Unassigned',
-      assignedCenterCode: u.centerCode || '',
+      assignedCenter: centreDetail?.name || u.centerName || 'Unassigned',
+      assignedCenterCode: centreDetail?.code || u.centerCode || '',
       photo: u.image || '',
       bio: u.bio || '',
       mustChangePassword: Boolean(u.mustChangePassword),

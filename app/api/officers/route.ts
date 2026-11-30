@@ -7,7 +7,8 @@ import { splitName } from '@/lib/name-utils'
 import { validatePin } from '@/lib/auth/pin-policy'
 import { requireCommand, requireAdmin } from '@/lib/auth/guard'
 import { officerCreateSchema } from '@/lib/validation-schemas'
-import { desc, eq, or, inArray } from 'drizzle-orm'
+import { resolveOfficerCentreMap, loadCentresById } from '@/lib/field/officer-centre'
+import { desc, eq, or } from 'drizzle-orm'
 
 export async function GET(request: Request) {
   try {
@@ -27,6 +28,7 @@ export async function GET(request: Request) {
           status: schema.user.status,
           image: schema.user.image,
           bio: schema.user.bio,
+          regionId: schema.user.regionId,
           regionName: schema.regions.name,
           mustChangePassword: schema.user.mustChangePassword,
           lastLoginAt: schema.user.lastLoginAt,
@@ -46,38 +48,15 @@ export async function GET(request: Request) {
         .where(eq(schema.user.role, 'FIELD_OFFICER'))
         .orderBy(desc(schema.assignments.updatedAt))
 
-      // Centre truth now lives in officer_deployments — prefer the latest deployment
-      // (series anchor first) over any legacy assignment row for display names.
-      const deploymentRows = await db
-        .select({
-          officerId: schema.officerDeployments.officerId,
-          centerId: schema.officerDeployments.centerId,
-          deploymentDate: schema.officerDeployments.deploymentDate,
-          updatedAt: schema.officerDeployments.updatedAt,
-        })
-        .from(schema.officerDeployments)
-        .orderBy(desc(schema.officerDeployments.updatedAt))
-
-      const deploymentCenterIds = new Map<string, string>()
-      for (const d of deploymentRows) {
-        if (!deploymentCenterIds.has(d.officerId)) {
-          deploymentCenterIds.set(d.officerId, d.centerId)
-        }
-      }
-
-      const deploymentCenterRows =
-        deploymentCenterIds.size === 0
-          ? []
-          : await db
-              .select({
-                id: schema.examinationCenters.id,
-                name: schema.examinationCenters.centerName,
-                code: schema.examinationCenters.centerCode,
-              })
-              .from(schema.examinationCenters)
-              .where(inArray(schema.examinationCenters.id, Array.from(deploymentCenterIds.values())))
-
-      const deploymentCenterMap = new Map(deploymentCenterRows.map((c) => [c.id, c]))
+      // Centre truth: today's group/officer school plan first, then the officer's
+      // deployment, then a legacy check-in row. Resolved for every officer in one
+      // pass so this list can never disagree with the Groups assignment panel.
+      const centrePicks = await resolveOfficerCentreMap(
+        rows.map((r) => ({ id: r.id, groupName: r.groupName, regionId: r.regionId }))
+      )
+      const centreMap = await loadCentresById(
+        Array.from(centrePicks.values()).map((p) => p.centerId)
+      )
 
       // Deduplicate by officer id (keeping latest assignment)
       const seen = new Set<string>()
@@ -87,8 +66,8 @@ export async function GET(request: Request) {
         if (seen.has(u.id)) continue
         seen.add(u.id)
 
-        const dCenterId = deploymentCenterIds.get(u.id)
-        const dCenter = dCenterId ? deploymentCenterMap.get(dCenterId) : undefined
+        const centrePick = centrePicks.get(u.id)
+        const pickedCentre = centrePick ? centreMap.get(centrePick.centerId) : undefined
         officers.push({
           id: u.id,
           staffId: u.staffId || 'WAEC-GH-0000',
@@ -101,8 +80,8 @@ export async function GET(request: Request) {
           region: u.regionName || 'Ashanti Region',
           group: u.groupName || 'Group 1',
           isGroupLeader: Boolean(u.isGroupLeader),
-          assignedCenter: dCenter?.name || u.centerName || 'Unassigned',
-          assignedCenterCode: dCenter?.code || u.centerCode || '',
+          assignedCenter: pickedCentre?.name || u.centerName || 'Unassigned',
+          assignedCenterCode: pickedCentre?.code || u.centerCode || '',
           dutyStatus: u.assignmentStatus === 'ON_SITE' ? 'ON_DUTY' : 'OFF_DUTY',
           mustChangePassword: Boolean(u.mustChangePassword),
           passwordHash: '',

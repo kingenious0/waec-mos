@@ -161,6 +161,10 @@ export async function GET(request: Request) {
         officerId: schema.dailySchoolAssignments.officerId,
         centerId: schema.dailySchoolAssignments.centerId,
         centerName: schema.examinationCenters.centerName,
+        centerCode: schema.examinationCenters.centerCode,
+        latitude: schema.examinationCenters.latitude,
+        longitude: schema.examinationCenters.longitude,
+        geofenceRadiusMeters: schema.examinationCenters.geofenceRadiusMeters,
       })
       .from(schema.dailySchoolAssignments)
       .leftJoin(
@@ -169,7 +173,17 @@ export async function GET(request: Request) {
       )
       .where(eq(schema.dailySchoolAssignments.date, todayStr))
     const plannedByOfficer = new Map(
-      planRows.map((p) => [p.officerId, { id: p.centerId, name: p.centerName || null }])
+      planRows.map((p) => [
+        p.officerId,
+        {
+          id: p.centerId,
+          name: p.centerName || null,
+          code: p.centerCode || '',
+          lat: p.latitude,
+          lng: p.longitude,
+          radius: p.geofenceRadiusMeters,
+        },
+      ])
     )
 
     // --- Where arrivals were actually recorded ------------------------------
@@ -251,14 +265,37 @@ export async function GET(request: Request) {
         status = 'ON_SITE'
       }
 
-      // Venue for the trail/marker: live check-in assignment wins; otherwise the
-      // officer's deployment centre (deployments exist before a check-in does).
-      const depCenter = r.centerLat ? null : depCenterMap.get(depCenterByOfficer.get(r.userId) || '')
-      const venueName = r.centerName || depCenter?.centerName || 'Unassigned'
-      const venueCode = r.centerCode || depCenter?.centerCode || ''
-      const centerLat = Number(r.centerLat ?? depCenter?.latitude) || 6.7028
-      const centerLng = Number(r.centerLng ?? depCenter?.longitude) || -1.6369
-      const effectiveRadius = Number(r.centerRadius ?? depCenter?.geofenceRadiusMeters) || defaultRadius
+      // Venue for the trail/marker: today's school plan wins — the same row the
+      // Groups panel writes — then today's check-in, then the deployment, and
+      // only then an older check-in row. The map can never show a stale centre.
+      const plan = plannedByOfficer.get(r.userId)
+      const checkedInToday = Boolean(r.centerLat) && r.assignmentDate === todayStr
+      const legacyCenter = r.centerLat
+        ? {
+            centerName: r.centerName,
+            centerCode: r.centerCode,
+            latitude: r.centerLat,
+            longitude: r.centerLng,
+            geofenceRadiusMeters: r.centerRadius,
+          }
+        : null
+      const depCenter = depCenterMap.get(depCenterByOfficer.get(r.userId) || '')
+      const venueCenter = plan
+        ? {
+            centerName: plan.name,
+            centerCode: plan.code,
+            latitude: plan.lat,
+            longitude: plan.lng,
+            geofenceRadiusMeters: plan.radius,
+          }
+        : checkedInToday
+        ? legacyCenter
+        : depCenter || legacyCenter
+      const venueName = venueCenter?.centerName || 'Unassigned'
+      const venueCode = venueCenter?.centerCode || ''
+      const centerLat = Number(venueCenter?.latitude) || 6.7028
+      const centerLng = Number(venueCenter?.longitude) || -1.6369
+      const effectiveRadius = Number(venueCenter?.geofenceRadiusMeters) || defaultRadius
 
       const lat = r.lastLatitude
         ? Number(r.lastLatitude)
@@ -334,7 +371,6 @@ export async function GET(request: Request) {
       const deploymentName = deploymentCenterId
         ? depCenterMap.get(deploymentCenterId)?.centerName || null
         : null
-      const plan = plannedByOfficer.get(r.userId)
       const plannedSchool = plan?.name || deploymentName
       const plannedCenterId = plan?.id || deploymentCenterId
       const arrivalSchool = dayArrival?.centerId

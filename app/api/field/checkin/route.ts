@@ -5,6 +5,7 @@ import { parseGeofenceRadiusMeters } from '@/lib/settings-utils'
 import { recordAuditLog } from '@/lib/db/audit'
 import { checkinSchema } from '@/lib/validation-schemas'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
+import { resolveOfficerVenue } from '@/lib/field/officer-centre'
 import { desc, eq, asc, sql, or, and, gte } from 'drizzle-orm'
 
 export async function POST(request: Request) {
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
           name: schema.user.name,
           role: schema.user.role,
           assignmentId: schema.assignments.id,
+          centerId: schema.assignments.centerId,
           centerName: schema.examinationCenters.centerName,
           centerRadius: schema.examinationCenters.geofenceRadiusMeters,
           centerLat: schema.examinationCenters.latitude,
@@ -73,58 +75,18 @@ export async function POST(request: Request) {
         .where(eq(schema.systemSettings.id, 'default-ashanti'))
         .limit(1)
 
-      // Venue resolution must match /api/field/duty exactly — the centre used
-      // for the geofence is: today's day-plan → today's deployment override →
-      // newest series anchor → legacy assignment row → system default.
-      // (Previously only the legacy assignments join was consulted, so a
-      // deployed-but-never-checked-in officer was measured against the 150m
-      // system default instead of their centre's configured radius.)
+      // Venue resolution goes through the shared resolver so check-in measures
+      // and records exactly the centre every other screen shows: today's daily
+      // plan (the officer's own row, else the group's) → today's deployment
+      // override → series anchor → legacy check-in row → system default.
       const todayStr = now.toISOString().slice(0, 10)
-      const [planRows, deploymentRows] = await Promise.all([
-        db
-          .select({ centerId: schema.dailySchoolAssignments.centerId })
-          .from(schema.dailySchoolAssignments)
-          .where(
-            and(
-              eq(schema.dailySchoolAssignments.officerId, officerId),
-              eq(schema.dailySchoolAssignments.date, todayStr)
-            )
-          )
-          .limit(1),
-        db
-          .select()
-          .from(schema.officerDeployments)
-          .where(eq(schema.officerDeployments.officerId, officerId))
-          .orderBy(desc(schema.officerDeployments.updatedAt)),
-      ])
-      const todayOverrides = deploymentRows.filter((d) => d.deploymentDate === todayStr)
-      const seriesAnchors = deploymentRows.filter((d) => !d.deploymentDate)
-      const deployment = todayOverrides[0] || seriesAnchors[0] || null
-      const venueCenterId = planRows[0]?.centerId || deployment?.centerId || null
+      const venue = await resolveOfficerVenue(officerId, todayStr)
+      const venueCenterId = venue?.centerId || row.centerId || null
+      const venueName: string | null = venue?.name || row.centerName || null
+      const venueRadius: number | null = venue?.radiusMeters ?? null
+      const venueLat: number | null = venue?.lat ?? null
+      const venueLng: number | null = venue?.lng ?? null
 
-      let venueName: string | null = null
-      let venueRadius: number | null = null
-      let venueLat: number | null = null
-      let venueLng: number | null = null
-      if (venueCenterId) {
-        const venueRows = await db
-          .select({
-            name: schema.examinationCenters.centerName,
-            radius: schema.examinationCenters.geofenceRadiusMeters,
-            lat: schema.examinationCenters.latitude,
-            lng: schema.examinationCenters.longitude,
-          })
-          .from(schema.examinationCenters)
-          .where(eq(schema.examinationCenters.id, venueCenterId))
-          .limit(1)
-        const v = venueRows[0]
-        if (v) {
-          venueName = v.name
-          venueRadius = Number(v.radius) || null
-          venueLat = Number(v.lat)
-          venueLng = Number(v.lng)
-        }
-      }
       const effectiveRadius =
         venueRadius || row.centerRadius || parseGeofenceRadiusMeters(settingsRows[0]?.geofenceRadius)
       const effectiveVenueName = venueName || row.centerName || 'the assigned centre'
@@ -183,7 +145,15 @@ export async function POST(request: Request) {
         } else {
           // No shift row yet — create one on demand from the officer's deployment
           // so check-in works on deployed days with no pre-seeded assignment.
-          const activeDep = deployment
+          const deploymentRows = await db
+            .select()
+            .from(schema.officerDeployments)
+            .where(eq(schema.officerDeployments.officerId, officerId))
+            .orderBy(desc(schema.officerDeployments.updatedAt))
+          const activeDep =
+            deploymentRows.find((d) => d.deploymentDate === todayStr) ||
+            deploymentRows.find((d) => !d.deploymentDate) ||
+            null
           if (activeDep) {
             const opIds = Array.from(new Set([activeDep.operationId]))
             let paper: {

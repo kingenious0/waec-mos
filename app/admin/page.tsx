@@ -892,8 +892,6 @@ export default function AdminPage() {
         pin: updated.pin,
         photo: updated.photo,
         bio: updated.bio,
-        assignedCenter: updated.assignedCenter,
-        assignedCenterCode: updated.assignedCenterCode,
         actorId: session?.userId,
         actorName: session?.name,
       }),
@@ -905,7 +903,7 @@ export default function AdminPage() {
     }
 
     setFeedback(
-      `Profile & assignment for ${updated.name || inspectedOfficer.name} saved to database`,
+      `Profile for ${updated.name || inspectedOfficer.name} saved to database`,
     )
     setInspectedOfficer(null)
     loadDashboardData(true)
@@ -2867,7 +2865,12 @@ export default function AdminPage() {
             mustChangePassword: inspectedOfficer.mustChangePassword,
           }}
           onDutyStatus={inspectedOfficer.dutyStatus === 'ON_DUTY' ? 'ON DUTY' : 'OFF DUTY'}
-          examCenters={examCenters.map((c) => ({ id: c.id, code: c.code, name: c.name }))}
+          currentCentre={
+            inspectedOfficer.assignedCenter &&
+            inspectedOfficer.assignedCenter !== 'Unassigned'
+              ? { name: inspectedOfficer.assignedCenter, code: inspectedOfficer.assignedCenterCode }
+              : null
+          }
           onSave={handleSaveOfficerProfile}
         />
       )}

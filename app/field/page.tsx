@@ -824,6 +824,15 @@ export default function FieldPage() {
   const centerRegion = activeVenue?.region || session?.region || 'Ashanti Region'
   const geofenceRadius = activeVenue?.radiusMeters || 150
 
+  // What the profile modal shows as "Centre for today" — duty (the day's plan)
+  // first, then the session value, which /api/auth/me now resolves the same way.
+  const profileCentre =
+    activeVenue && activeVenue.name
+      ? { name: activeVenue.name, code: activeVenue.code }
+      : session?.assignedCenter && session.assignedCenter !== 'Unassigned'
+      ? { name: session.assignedCenter, code: session.assignedCenterCode }
+      : null
+
   // Calculate distance in meters using Haversine
   const calculateHaversine = (lat1: number, lon1: number, lat2: number, lon2: number) => {
     const R = 6371e3
@@ -1907,6 +1916,7 @@ export default function FieldPage() {
         onClose={() => setShowProfileModal(false)}
         session={session}
         onDutyStatus={isCheckedIn ? 'ON DUTY' : 'STANDBY'}
+        currentCentre={profileCentre}
         onSave={handleSaveProfile}
         onLogout={handleLogout}
       />

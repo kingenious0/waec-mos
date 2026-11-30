@@ -17,6 +17,7 @@ import {
 } from '@/lib/auth/admin-2fa'
 import { getLockdownState } from '@/lib/auth/lockdown'
 import { createSession, setSessionCookie } from '@/lib/auth/server-session'
+import { resolveOfficerCentre, loadCentresById } from '@/lib/field/officer-centre'
 import { desc, eq } from 'drizzle-orm'
 
 const GENERIC_ERROR = 'Phone number or PIN is not right.'
@@ -183,6 +184,11 @@ export async function POST(request: NextRequest) {
       }
 
       const rawToken = await createSession(matched.id, request)
+      // Today's school plan wins over any older centre stored on the account.
+      const centrePick = await resolveOfficerCentre(matched.id)
+      const centreDetail = centrePick
+        ? (await loadCentresById([centrePick.centerId])).get(centrePick.centerId)
+        : undefined
       const res = NextResponse.json({
         success: true,
         user: {
@@ -196,8 +202,8 @@ export async function POST(request: NextRequest) {
           region: matched.regionName || 'Ashanti Region',
           group: matched.groupName || 'Group 1',
           isGroupLeader: Boolean(matched.isGroupLeader),
-          assignedCenter: matched.centerName || 'Unassigned',
-          assignedCenterCode: matched.centerCode || '',
+          assignedCenter: centreDetail?.name || matched.centerName || 'Unassigned',
+          assignedCenterCode: centreDetail?.code || matched.centerCode || '',
           photo: matched.image || '',
           bio: matched.bio || '',
           mustChangePassword: Boolean(matched.mustChangePassword),
