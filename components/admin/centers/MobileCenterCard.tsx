@@ -36,6 +36,7 @@ export function MobileCenterCard({
     typeof center.radius === 'number' && Number.isFinite(center.radius)
       ? Math.round(center.radius)
       : 150
+  const needsPin = Number(center.lat) === 0 && Number(center.lng) === 0
 
   return (
     <div className="relative rounded-2xl border border-[#22263C] bg-[#0E111D] p-4 space-y-3.5">
@@ -49,20 +50,27 @@ export function MobileCenterCard({
             <h3 className="text-base font-semibold text-white leading-snug line-clamp-2 min-w-0">
               {center.name}
             </h3>
-            <span
-              className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
-                openIncidents > 0
-                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                  : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
-              }`}
-            >
+            <div className="shrink-0 flex flex-col items-end gap-1">
+              {needsPin && (
+                <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap border-amber-500/35 bg-amber-500/10 text-amber-300">
+                  <MapPin className="size-3" /> Needs pin
+                </span>
+              )}
               <span
-                className={`size-1.5 rounded-full ${
-                  openIncidents > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
+                  openIncidents > 0
+                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                    : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
                 }`}
-              />
-              {openIncidents > 0 ? 'Needs attention' : 'All clear'}
-            </span>
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    openIncidents > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                />
+                {openIncidents > 0 ? 'Needs attention' : 'All clear'}
+              </span>
+            </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
             Centre code{' '}
@@ -121,6 +129,17 @@ export function MobileCenterCard({
             >
               <Pencil className="size-4 shrink-0 text-slate-400" />
               Edit check-in area
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false)
+                onEdit(center)
+              }}
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-amber-300 hover:bg-amber-500/10 transition cursor-pointer"
+            >
+              <MapPin className="size-4 shrink-0 text-amber-400" />
+              Verify on Map
             </button>
             <button
               type="button"

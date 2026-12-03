@@ -15,6 +15,7 @@ import {
   type DistrictOption,
   type ExamCenterFormPayload,
 } from '@/components/admin/modals/ExamCenterModal'
+import { BulkImportModal } from '@/components/admin/modals/BulkImportModal'
 import {
   LogIncidentModal,
   type LogIncidentPayload,
@@ -33,6 +34,7 @@ import {
   MapPin,
   Phone,
   AlertTriangle,
+  Upload,
   Battery,
   Compass,
   Shield,
@@ -306,6 +308,8 @@ export default function AdminPage() {
   const [isDeletingRecord, setIsDeletingRecord] = useState(false)
   const [centerSearchQuery, setCenterSearchQuery] = useState('')
   const [centerDistrictFilter, setCenterDistrictFilter] = useState('ALL')
+  const [centerStatusFilter, setCenterStatusFilter] = useState<'ALL' | 'NEEDS_PIN'>('ALL')
+  const [showImportModal, setShowImportModal] = useState(false)
 
   const prevSosCountRef = useRef(0)
   const seenExceptionsRef = useRef<Set<string> | null>(null)
@@ -584,10 +588,15 @@ export default function AdminPage() {
     [examCenters],
   )
 
+  const centerNeedsPin = (c: ExamCenter) => Number(c.lat) === 0 && Number(c.lng) === 0
+
   const filteredCenters = useMemo(() => {
     let list = examCenters
     if (centerDistrictFilter !== 'ALL') {
       list = list.filter((c) => c.districtId === centerDistrictFilter)
+    }
+    if (centerStatusFilter === 'NEEDS_PIN') {
+      list = list.filter(centerNeedsPin)
     }
     const q = centerSearchQuery.trim().toLowerCase()
     if (q) {
@@ -599,7 +608,7 @@ export default function AdminPage() {
       )
     }
     return list
-  }, [examCenters, centerDistrictFilter, centerSearchQuery])
+  }, [examCenters, centerDistrictFilter, centerStatusFilter, centerSearchQuery])
 
   const totalCriticalSosCount = Math.max(activeSosCount, criticalSosIncidents.length)
   const defaultRadiusMeters = parseGeofenceRadiusMeters(systemSettings.geofenceRadius)
@@ -2302,6 +2311,32 @@ export default function AdminPage() {
                     </span>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCenterStatusFilter('ALL')}
+                      className={`rounded-full px-3.5 py-2 text-xs font-semibold border transition cursor-pointer ${
+                        centerStatusFilter === 'ALL'
+                          ? 'bg-[#1E2B7B] border-[#1E2B7B] text-white'
+                          : 'bg-[#11131F] border-[#22263C] text-slate-300'
+                      }`}
+                    >
+                      All Centres
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCenterStatusFilter('NEEDS_PIN')}
+                      className={`rounded-full px-3.5 py-2 text-xs font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        centerStatusFilter === 'NEEDS_PIN'
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-[#11131F] border-[#22263C] text-slate-300'
+                      }`}
+                    >
+                      <MapPin className="size-3.5" />
+                      Needs Pin Verification
+                    </button>
+                  </div>
+
                   {/* Centre cards */}
                   {filteredCenters.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-[#22263C] bg-[#0E111D]/60 p-8 text-center space-y-2">
@@ -2332,15 +2367,25 @@ export default function AdminPage() {
                   )}
                 </div>
 
-                {/* Floating Register button — above the tab bar */}
-                <button
-                  type="button"
-                  onClick={() => setCenterModalState({ mode: 'create' })}
-                  className="fixed bottom-24 right-4 z-30 h-14 flex items-center gap-2 rounded-full bg-[#1E2B7B] hover:bg-[#28389E] active:bg-[#152062] px-6 text-base font-semibold text-white shadow-lg shadow-indigo-950/50 transition cursor-pointer"
-                >
-                  <Plus className="size-5" />
-                  Register centre
-                </button>
+                {/* Floating actions — above the tab bar */}
+                <div className="fixed bottom-24 right-4 z-30 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowImportModal(true)}
+                    className="h-12 flex items-center gap-2 rounded-full border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] px-4 text-sm font-semibold text-slate-200 shadow-lg transition cursor-pointer"
+                  >
+                    <Upload className="size-4" />
+                    Import JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCenterModalState({ mode: 'create' })}
+                    className="h-14 flex items-center gap-2 rounded-full bg-[#1E2B7B] hover:bg-[#28389E] active:bg-[#152062] px-6 text-base font-semibold text-white shadow-lg shadow-indigo-950/50 transition cursor-pointer"
+                  >
+                    <Plus className="size-5" />
+                    Register centre
+                  </button>
+                </div>
               </div>
 
               {/* ===== DESKTOP (lg+) — existing console layout ===== */}
@@ -2367,6 +2412,15 @@ export default function AdminPage() {
                           <span>All check-in areas clear</span>
                         </span>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowImportModal(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] text-slate-200 px-3.5 py-2 text-xs font-semibold transition cursor-pointer shrink-0"
+                      >
+                        <Upload className="size-3.5" />
+                        <span>Import JSON</span>
+                      </button>
 
                       <button
                         type="button"
@@ -2436,6 +2490,32 @@ export default function AdminPage() {
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCenterStatusFilter('ALL')}
+                    className={`rounded-full px-3.5 py-2 text-xs font-semibold border transition cursor-pointer ${
+                      centerStatusFilter === 'ALL'
+                        ? 'bg-[#1E2B7B] border-[#1E2B7B] text-white'
+                        : 'bg-[#0E111D] border-[#22263C] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    All Centres
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCenterStatusFilter('NEEDS_PIN')}
+                    className={`rounded-full px-3.5 py-2 text-xs font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                      centerStatusFilter === 'NEEDS_PIN'
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-[#0E111D] border-[#22263C] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <MapPin className="size-3.5" />
+                    Needs Pin Verification
+                  </button>
+                </div>
+
                 {/* Centers Cards Grid */}
                 {examCenters.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[#22263C] bg-[#0E111D]/60 p-10 text-center space-y-2">
@@ -2462,6 +2542,7 @@ export default function AdminPage() {
                       onClick={() => {
                         setCenterSearchQuery('')
                         setCenterDistrictFilter('ALL')
+                        setCenterStatusFilter('ALL')
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E2B7B] hover:bg-[#28389E] text-xs font-semibold text-white transition cursor-pointer"
                     >
@@ -2500,20 +2581,28 @@ export default function AdminPage() {
                                 </p>
                               </div>
                             </div>
-                            <span
-                              className={`rounded-full border px-2.5 py-1 text-xs font-semibold shrink-0 flex items-center gap-1.5 ${
-                                hasOpenInc
-                                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                              }`}
-                            >
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              {centerNeedsPin(center) && (
+                                <span className="rounded-full border px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 bg-amber-500/10 border-amber-500/30 text-amber-300">
+                                  <MapPin className="size-3" />
+                                  <span>Needs pin verification</span>
+                                </span>
+                              )}
                               <span
-                                className={`size-1.5 rounded-full ${
-                                  hasOpenInc ? 'bg-amber-400' : 'bg-emerald-400'
+                                className={`rounded-full border px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 ${
+                                  hasOpenInc
+                                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
                                 }`}
-                              />
-                              <span>{hasOpenInc ? 'Needs attention' : 'All clear'}</span>
-                            </span>
+                              >
+                                <span
+                                  className={`size-1.5 rounded-full ${
+                                    hasOpenInc ? 'bg-amber-400' : 'bg-emerald-400'
+                                  }`}
+                                />
+                                <span>{hasOpenInc ? 'Needs attention' : 'All clear'}</span>
+                              </span>
+                            </div>
                           </div>
 
                           <p className="text-xs text-slate-400 pt-3 mt-3 border-t border-[#1E243A]">
@@ -2574,6 +2663,17 @@ export default function AdminPage() {
                                   >
                                     <Pencil className="size-4 shrink-0 text-slate-400" />
                                     <span>Edit check-in area</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenCentreMenuId(null)
+                                      setCenterModalState({ mode: 'edit', center })
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/10 transition cursor-pointer"
+                                  >
+                                    <MapPin className="size-4 shrink-0 text-amber-400" />
+                                    <span>Verify on Map</span>
                                   </button>
                                   <div className="my-1 border-t border-[#22263C]" />
                                   <button
@@ -2802,6 +2902,13 @@ export default function AdminPage() {
         defaultRadius={defaultRadiusMeters}
         onClose={() => setCenterModalState(null)}
         onSubmit={handleSaveExamCenter}
+      />
+
+      <BulkImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={() => loadDashboardData(true)}
+        existingCenterNames={new Set(examCenters.map((c) => `${c.name.trim().toLowerCase()}|${(c.districtName || '').trim().toLowerCase()}`))}
       />
 
       {/* MODAL: LOG NEW INCIDENT */}

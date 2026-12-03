@@ -22,3 +22,7 @@ timetable-sources/
 
 # Built APK distribution copies (build outputs are ignored under android/)
 artifacts/*.apk
+
+# extracted school screenshots (local OCR input)
+data/school-screenshots/
+

@@ -233,10 +233,11 @@ export function ExamCenterModal({
     setIsSubmitting(false)
     setLargeRadiusAck(false)
     if (mode === 'edit' && initialCenter) {
+      const hasPin = Number(initialCenter.lat) !== 0 || Number(initialCenter.lng) !== 0
       setName(initialCenter.name)
       setCode(initialCenter.code)
-      setLat(String(initialCenter.lat))
-      setLng(String(initialCenter.lng))
+      setLat(hasPin ? String(initialCenter.lat) : '6.6924')
+      setLng(hasPin ? String(initialCenter.lng) : '-1.6241')
       setRadius(String(initialCenter.radius || defaultRadius))
       setDistrictId(initialCenter.districtId || '')
       setDistrictName(

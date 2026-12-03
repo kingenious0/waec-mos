@@ -1,0 +1,1209 @@
+{
+  "Ashanti": [
+    {
+      "name": "Abofour Asuoso Comm. Senior High",
+      "district": "Offinso North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Achiase Technical Institute",
+      "district": "Juaben Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Achinakrom Senior High",
+      "district": "Ejisu Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Adanwomase Senior High",
+      "district": "Kwabre East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Adventist Senior High",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Afua Kobi Ampem Girls’",
+      "district": "Atwima Kwanwoma",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Agogo Asankare Technical",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Agona Technical Institute Gategory: B",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Akrofuom Senior High/Tech",
+      "district": "Akrofuom",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Akumadan Applied Institute",
+      "district": "North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Akumadan Senior High",
+      "district": "Offinso North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Al-Azariya Islamic Snr",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Amoafo Technical Institute",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Anum Asamoah Senior",
+      "district": "Atwima Kwanwoma",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Apagya Senior High",
+      "district": "Adansi South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Asanteman Senior High",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Asare Bediako Senior",
+      "district": "Adansi North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Atwima Kwanwoma Snr",
+      "district": "Atwima Kwanwoma",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Banka Comm. Senior High",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bankoman Senior High",
+      "district": "Sekyere Kumawy",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Baworo Technical Institute Municipal, Ashanti",
+      "district": "Ejisu",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bekwai Bosome Senior High/Tech",
+      "district": "Bosome Freho",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bekwai Serwaah Nyarko Girls’ Snr. High",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Beposo Senior High",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Boanim Senior High/ Tech",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bodomase Senior High/Tech",
+      "district": "Sekyere Kumawiu",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bodwesango Senior High",
+      "district": "Adansi North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bonwire Senior High/Tech",
+      "district": "Juaben Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bosomtwe Girls STEM",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Bosomtwe Oyoko Comm",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Catholic Technical Institute",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Christ the King Cath",
+      "district": "Obuasi",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Church Of Christ Senior",
+      "district": "Ejisu Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Collins Senior High/Commercial",
+      "district": "Asante Akim North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Courses are offered by senior high technical institutes, 0 you can High Mansoman Senior High",
+      "district": "Amansie West",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Courses are offered by senior high v technical institutes, so you can Institute Nkawie Senior High/Tech",
+      "district": "Atwima Nwabiagya",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Courses are offered by senior high ¥ technical institutes, so you can Senior High Juaben Senior High",
+      "district": "Juaben Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Denyaseman Cath.Senior High",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Drobonso Senior High School",
+      "district": "Sekyere Afram Plains",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Dwamena Akenten Senior",
+      "district": "Offinso",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Dwease-Praaso Technical",
+      "district": "Asante Akim Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Ejisu Senior High/Tech",
+      "district": "Ejisu Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Ejuraman Technical",
+      "district": "Ejura Sekyedumase",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Feyiase Senior High",
+      "district": "Bosamtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Fomena",
+      "district": "Adansi North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Ghana Muslim Mission",
+      "district": "Sekyere Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Hemang Buoho Technical South",
+      "district": "Afiqya Kwabre",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Business Secretarial and Technical Institute",
+      "district": "Asokwa",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Effiduase Senior High/Tech East, Ashanti Afiqya Senior High/Tech",
+      "district": "Afigya-Kwabre North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Oppong Mem. Senior High",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Sakafia Islamic Senior",
+      "district": "Asokore Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Spiritan Senior High/Tech",
+      "district": "Atwima Nwabiaqya North Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High St. Joseph Sem/Senior High Mampong",
+      "district": "Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High St. Michael’s Senior High, Ahenkro",
+      "district": "Afiqya-Kwabre",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High St. Monica’s Senior High, Mampong",
+      "district": "Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High Tepa Senior High",
+      "district": "Ahafo Ano North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High, Konongo Adobewora Comm. Senior High Municipal, Ashanti High/Tech. Ofoase Senior High/Tech",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High, Kumasi Onwe Senior High School",
+      "district": "Ejisu Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High/Tech Esaase Bontefufuo Snr",
+      "district": "Amansie West",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High/Tech Kumawu Technical Institute",
+      "district": "Sekyere Kumawu",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High/Tech Parkoso Comm. Senior",
+      "district": "Asokore Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High/Tech St. Mary’s Girl’s Senior",
+      "district": "Asante Akim Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "High/Tech. Konadu Yiadom Catholic",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Antoa Senior High",
+      "district": "Kwabre East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Bepoase Shts",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Dadease Agric Senior High Ashanti Institute Dompoase Senior High",
+      "district": "Adansi North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Mancell Girls’ Senior High/Tech Ashanti Aduman Senior High",
+      "district": "Afigya-Kwabre",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Sekyedumase Senior High/Tech",
+      "district": "Ejura Sekyedumase",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Tetrefu Technical",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute TSC Technical Institute Kumawu",
+      "district": "Sekyere Kumawuy",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Institute Tweneboa Kodua Senior High",
+      "district": "Sekyere Kumawu",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Islamic Senior High,Kumasi",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "J.A. Kufour Stem Technical School",
+      "district": "Atwima Nwabiaqya North Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Jachie Pramso Senior",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Jachie Technical Institute",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Jacobu Senior High/Tech",
+      "district": "Amansie Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Juaben Technical",
+      "district": "Juaben Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Juaso Senior High/Tech",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kofi Adjei Senior High/Tech",
+      "district": "Kwabre East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kofiase Adventist Senior",
+      "district": "Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Konongo Odumase Senior",
+      "district": "Asante Akim Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Konongo. Otumfuo Osei Tutu Il College Municipal, Ashanti Institute Ejuraman Anglican Senior High",
+      "district": "Ejura Sekyedumase",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Krobea Asante Technical & Vocational Inst Ashanti",
+      "district": "Sekuyere East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kumasi Agona Senior High/Tech",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kumasi Girls Senior High",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kurofa Methodist Senior High Tech",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Kwamang Wiafe Akenten Presby",
+      "district": "Offinso North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Mabang Senior High/Tech",
+      "district": "Ahafo Ano North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Mampong S.D.A. Senior High, Agona",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Mankranso Senior High",
+      "district": "Ahafo-Ano South West",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Methodist Technincal",
+      "district": "Kwadaso",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Morso Senior High/Tech",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Mpasatia Senior High/Tech",
+      "district": "Atwima Mponua",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Municipal, Ashanti Bosomtwe Senior High/Tech",
+      "district": "Bosome Freho",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Municipal, Ashanti Nuinahin Cath. Senior",
+      "district": "Atwima Mponua",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Municipal, Ashanti Prince Of Peace Girls",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Namong Senior High/Tech",
+      "district": "Offinso",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Nana Ampontua Technical",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Nerebehi Technical Institute",
+      "district": "Atwima Nwabiaqys",
+      "region": "Ashanti"
+    },
+    {
+      "name": "New Edubiase Senior Ashanti Senior High Osei Adutwum Senior",
+      "district": "Bosomtw",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Nkenkansu Community",
+      "district": "Offinso North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Nuru-Ameen Islamic Senior High Asewase",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Offinso Technical Institute",
+      "district": "Offinso",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Ofoase Kokoben Senior",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Okomfo Anokye Senior",
+      "district": "Sekyere South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Opoku Agyeman Senior",
+      "district": "Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Osei Kyeretwie Senior",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Osei Tutu Senior High, Akropong Ashanti High, Kumasi Ramseuer Technical Institute",
+      "district": "Asokwa",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Otaakrom Technical",
+      "district": "Atwima Mponua",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Pentecost Senior High",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Presby Girls Senior High School",
+      "district": "Asokwa",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Presby Senior High",
+      "district": "Asante Akim South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Presby Senior High/Tech",
+      "district": "Sekyere Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "S.D.A. Senior High",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Sabronum Methodist High/Tech",
+      "district": "Ahafo Ano South",
+      "region": "Ashanti"
+    },
+    {
+      "name": "School Agric Nzema Senior High, Kumasi North Municipal, Ashanti Bosomtwe STEM Academy",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "School Owerriman Senior High/Tech",
+      "district": "Asante Akim North",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior High Afoako Technical",
+      "district": "Amansie Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior High Akwesi Awobaa Senior High/Tech",
+      "district": "Ejura Sekuedumase",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior High Effiduase Senior High/Com",
+      "district": "Sekyere East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior High Gyaama Pensan Senior",
+      "district": "Kwabre East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior High Sekyere Kusi Senior High School",
+      "district": "Sekyere Kumawuy",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Senior Twedie Technical",
+      "district": "Atwima Kwanwoma",
+      "region": "Ashanti"
+    },
+    {
+      "name": "St. George’s Senior High Tech",
+      "district": "Bosomtwe",
+      "region": "Ashanti"
+    },
+    {
+      "name": "St. Hubert Sem/Senior",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "St. Joseph Senior High/Tech, Ahwiren",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Suame Technical Institute",
+      "district": "Suame",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Suntreso Technical",
+      "district": "Kumasi Metro",
+      "region": "Ashanti"
+    },
+    {
+      "name": "T. |. Ahmadiyya Girl’s",
+      "district": "Sekyere East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Tawheed Senior High",
+      "district": "Asokore Mampong Municipal",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Tijjaniya Senior High",
+      "district": "Sekyere East",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Toase Senior High",
+      "district": "Atwima Nwabiaqua",
+      "region": "Ashanti"
+    },
+    {
+      "name": "TSC Technical Institute",
+      "district": "Bekwai",
+      "region": "Ashanti"
+    },
+    {
+      "name": "TSC Technical Institute",
+      "district": "Asante Akim Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "TSC Technical Institute",
+      "district": "Mampong",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Wesley Senior High",
+      "district": "Asante Akim Central",
+      "region": "Ashanti"
+    },
+    {
+      "name": "Yaa Pokua Technical",
+      "district": "Offinso North",
+      "region": "Ashanti"
+    }
+  ],
+  "Bono": [
+    {
+      "name": "Abeaseman Comm. Day Pru, Bono East Kintampo Senior High",
+      "district": "Kintampo North",
+      "region": "Bono"
+    },
+    {
+      "name": "Berekum Presby Senior",
+      "district": "Berekum Municipal",
+      "region": "Bono"
+    },
+    {
+      "name": "Chiraa Senior High",
+      "district": "Sunyani West",
+      "region": "Bono"
+    },
+    {
+      "name": "Course / Programme Apply Filters Clear All Jinijini Senior High",
+      "district": "Berekum Municipal",
+      "region": "Bono"
+    },
+    {
+      "name": "Courses are offered by senior high v technical institutes, so you can Goka Senior High/Tech",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Courses are offered by senior high ¥ institutes, you can Senior High Abrafi Senior High",
+      "district": "Techiman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Diamono Senior High",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Donkro- Nkwanta Senior",
+      "district": "Nkoranza South",
+      "region": "Bono"
+    },
+    {
+      "name": "Dormaa Sunyani Methodist Technical Inst",
+      "district": "Sunuani",
+      "region": "Bono"
+    },
+    {
+      "name": "Dormaa Technical",
+      "district": "Dormaa Central",
+      "region": "Bono"
+    },
+    {
+      "name": "Drobo Senior High",
+      "district": "Jaman South",
+      "region": "Bono"
+    },
+    {
+      "name": "Guakro Effah Senior High",
+      "district": "Techiman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Hidaayah Islamic Senior",
+      "district": "Jaman South",
+      "region": "Bono"
+    },
+    {
+      "name": "High Methodist Senior",
+      "district": "Berekum Municipal",
+      "region": "Bono"
+    },
+    {
+      "name": "High School Krobo Comm.Senior High",
+      "district": "Techiman North",
+      "region": "Bono"
+    },
+    {
+      "name": "High School Kyem Amponsah Senior Fiapre",
+      "district": "Sunyani West",
+      "region": "Bono"
+    },
+    {
+      "name": "High School, Berekum Senior High",
+      "district": "Berekum Municipal",
+      "region": "Bono"
+    },
+    {
+      "name": "High School, Koase Senior High/Tech",
+      "district": "Wenchi",
+      "region": "Bono"
+    },
+    {
+      "name": "High St. Francis Seminary Buoyem",
+      "district": "Techiman North",
+      "region": "Bono"
+    },
+    {
+      "name": "High/Tech Bandaman Senior High",
+      "district": "Banda",
+      "region": "Bono"
+    },
+    {
+      "name": "High/Tech. Badu Senior High/Tech",
+      "district": "Tain",
+      "region": "Bono"
+    },
+    {
+      "name": "High/Tech. Wamanafo Senior High/Tech",
+      "district": "Dormaa East",
+      "region": "Bono"
+    },
+    {
+      "name": "High/Tech.,Biadan St. Augustine Senior High School Bono Institute Sunyani Senior High",
+      "district": "Sunyani",
+      "region": "Bono"
+    },
+    {
+      "name": "Institute Nkoranza Tech Inst East Akumfi Ameyaw Senior",
+      "district": "Techiman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Institute, Duadaso No. 1 Senior",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Istiquaama Snr. High",
+      "district": "Wenchi",
+      "region": "Bono"
+    },
+    {
+      "name": "Jema Senior High",
+      "district": "Kintampo South",
+      "region": "Bono"
+    },
+    {
+      "name": "Menji Senior High",
+      "district": "Tain",
+      "region": "Bono"
+    },
+    {
+      "name": "Nkoranman Senior High",
+      "district": "Tain",
+      "region": "Bono"
+    },
+    {
+      "name": "Nkrankwanta Senior",
+      "district": "Dormas West. Bono",
+      "region": "Bono"
+    },
+    {
+      "name": "Nkwabeng Technical",
+      "district": "Nkoranza South",
+      "region": "Bono"
+    },
+    {
+      "name": "Nkyeraa Senior High Sch",
+      "district": "Wenchi",
+      "region": "Bono"
+    },
+    {
+      "name": "Notre Dame Girls Senior Sunyani",
+      "district": "Sunyani West",
+      "region": "Bono"
+    },
+    {
+      "name": "Nsawkaw State Senior High",
+      "district": "Tain",
+      "region": "Bono"
+    },
+    {
+      "name": "Nsoatre Technical Institute",
+      "district": "Sunyani West",
+      "region": "Bono"
+    },
+    {
+      "name": "Odomaseman Senior High",
+      "district": "Sunyani West",
+      "region": "Bono"
+    },
+    {
+      "name": "Our Lady of Fatima",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Our Lady of Providence Senior High",
+      "district": "Jaman South",
+      "region": "Bono"
+    },
+    {
+      "name": "Sacred Heart Senior High Lesation: Sunyani West, Bono Nafana Senior High",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Senior High, Sunyani",
+      "district": "Sunyani",
+      "region": "Bono"
+    },
+    {
+      "name": "Social Welfare Technical Sunyani",
+      "district": "Sunyani",
+      "region": "Bono"
+    },
+    {
+      "name": "St. Ann’s Girls Senior High, Sampa",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "St. James Sem & Senior High, Abesim Bono Mansen Senior High",
+      "district": "Dormaa East",
+      "region": "Bono"
+    },
+    {
+      "name": "Sumaman Senior High",
+      "district": "Jaman North",
+      "region": "Bono"
+    },
+    {
+      "name": "Sunyani Technical Institute Sunyani, Bono Dormaa Senior High",
+      "district": "Dormaa Central",
+      "region": "Bono"
+    },
+    {
+      "name": "TSC Technical Institute",
+      "district": "Jaman South",
+      "region": "Bono"
+    },
+    {
+      "name": "TSC Technical Institute Ahenkro",
+      "district": "Dormaa Central",
+      "region": "Bono"
+    },
+    {
+      "name": "Twene Amanfo Senior",
+      "district": "Sunyani",
+      "region": "Bono"
+    },
+    {
+      "name": "Wenchi Meth. Senior High Accessibility: Visually impaired support",
+      "district": "Wenchi",
+      "region": "Bono"
+    }
+  ],
+  "Bono East": [
+    {
+      "name": "Atebubu Senior High",
+      "district": "Atebubu-Amantin",
+      "region": "Bono East"
+    },
+    {
+      "name": "Bassa Community Senior",
+      "district": "Sene East",
+      "region": "Bono East"
+    },
+    {
+      "name": "Bono East Senior High, Prang Senior High",
+      "district": "Pru",
+      "region": "Bono East"
+    },
+    {
+      "name": "by the other. Apply Filters Clear All one or Yeboah Asuamah Senior High",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "Gyarko Comm. Day Senior",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "High East",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "Kajaji Senior High East High Kajaji Technical Institute",
+      "district": "Sene East",
+      "region": "Bono East"
+    },
+    {
+      "name": "Kesse Basahuia Senior",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "Kwarteng Ankomah Senior",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "Techiman Senior High",
+      "district": "Techiman",
+      "region": "Bono East"
+    },
+    {
+      "name": "Tuobodom Senior High/Tech",
+      "district": "Techiman North",
+      "region": "Bono East"
+    },
+    {
+      "name": "Yeji Senior High/Tech",
+      "district": "Pru",
+      "region": "Bono East"
+    }
+  ],
+  "Central": [
+    {
+      "name": "Abeadze State College Central Cape Coast Agona Swedru Technical",
+      "district": "Agana West",
+      "region": "Central"
+    },
+    {
+      "name": "Adisadel College",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Agona Namonwora",
+      "district": "Agona East",
+      "region": "Central"
+    },
+    {
+      "name": "Apam Senior High",
+      "district": "Gomoa West",
+      "region": "Central"
+    },
+    {
+      "name": "Assin Foso Technical",
+      "district": "Assin North",
+      "region": "Central"
+    },
+    {
+      "name": "Asuansi Tech. Inst Lecation: Abura Asebu Kwamankese Wesley Girls’ High School",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Awutu Winton Senior",
+      "district": "Awutu Senya West",
+      "region": "Central"
+    },
+    {
+      "name": "Biriwa Technical Institute",
+      "district": "Mfantseman Municipal",
+      "region": "Central"
+    },
+    {
+      "name": "Brakwa Senior High/Tech",
+      "district": "Asikuma/Odoben/Brakwa",
+      "region": "Central"
+    },
+    {
+      "name": "Central Institute Aburaman Senior High",
+      "district": "Abura Asebu Kwamankese",
+      "region": "Central"
+    },
+    {
+      "name": "Central Senior High Breman Asikuma Technical Institute",
+      "district": "Asikuma/Odoben/Brakwa",
+      "region": "Central"
+    },
+    {
+      "name": "Coast Cape Coast Tech. Inst",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Courses are offered by senior high technical institutes, so you can Academy of Christ the",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Effutu Senior High/Tech",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Enyan-Abaasa Technical",
+      "district": "Ajumako/Enyan/Esiam",
+      "region": "Central"
+    },
+    {
+      "name": "Fettehman Senior High",
+      "district": "Gomoa East",
+      "region": "Central"
+    },
+    {
+      "name": "Gomoa Senior High/Tech Central School Enyan Denkuira Senior",
+      "district": "Ajumako/Enyan/Esiam",
+      "region": "Central"
+    },
+    {
+      "name": "High Adankwaman Senior Central sin South, Central Cape Coast Breman Asikuma Senior",
+      "district": "Asikuma/Odoben/Brakwa",
+      "region": "Central"
+    },
+    {
+      "name": "High Mankessim Senior Central University Practice",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "High Potsin T.l. Ahm. Senior",
+      "district": "Gomoa East",
+      "region": "Central"
+    },
+    {
+      "name": "High Winneba Technical Institute",
+      "district": "Effutu",
+      "region": "Central"
+    },
+    {
+      "name": "Holy Child School, Cape",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Institute Aggrey Mem. A.M.E.Zion",
+      "district": "Abura Asebu",
+      "region": "Central"
+    },
+    {
+      "name": "Institute Ajumako-Afranse Central Mankessim Technical",
+      "district": "Mfantseman Municipal",
+      "region": "Central"
+    },
+    {
+      "name": "King Ghana National College Accessibility: Visually impaired support",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Kweguyir Aggrey Senior",
+      "district": "Mfantseman Municipal",
+      "region": "Central"
+    },
+    {
+      "name": "Mando Senior High/Tech",
+      "district": "Ajumako/Enyan/Esiam",
+      "region": "Central"
+    },
+    {
+      "name": "Mfantsiman Girls’ Senior",
+      "district": "Mfantseman Municipal",
+      "region": "Central"
+    },
+    {
+      "name": "Odupong Comm. Day",
+      "district": "Awutu Senya East",
+      "region": "Central"
+    },
+    {
+      "name": "Oguaa Senior High/Tech",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "one or High Assin Manso Senior High",
+      "district": "Assin South",
+      "region": "Central"
+    },
+    {
+      "name": "St. Augustine’s College",
+      "district": "Cape Coast",
+      "region": "Central"
+    },
+    {
+      "name": "Swedru Sch. Of Business",
+      "district": "Aqona West",
+      "region": "Central"
+    },
+    {
+      "name": "Swedru Senior High",
+      "district": "Agona East",
+      "region": "Central"
+    }
+  ],
+  "Oti": [
+    {
+      "name": "Apply Filters Clear All Likpe Senior High",
+      "district": "Guan, Ot",
+      "region": "Oti"
+    },
+    {
+      "name": "Nkwanta",
+      "district": "Nkwanta",
+      "region": "Oti"
+    },
+    {
+      "name": "Nkwanta Senior High",
+      "district": "Nkwan Oti",
+      "region": "Oti"
+    },
+    {
+      "name": "v All Schools Yabram",
+      "district": "chi",
+      "region": "Oti"
+    }
+  ],
+  "Western": [
+    {
+      "name": "Apply Filters Clear All Libermann Technical Institute",
+      "district": "Jomoro",
+      "region": "Western"
+    },
+    {
+      "name": "Institute Mpohor",
+      "district": "Mpohor",
+      "region": "Western"
+    },
+    {
+      "name": "Manso-Amenfi Comm",
+      "district": "Wassa Amenfi Central",
+      "region": "Western"
+    }
+  ]
+}
