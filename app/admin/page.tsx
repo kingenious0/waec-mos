@@ -310,6 +310,9 @@ export default function AdminPage() {
   const [centerDistrictFilter, setCenterDistrictFilter] = useState('ALL')
   const [centerStatusFilter, setCenterStatusFilter] = useState<'ALL' | 'NEEDS_PIN'>('ALL')
   const [showImportModal, setShowImportModal] = useState(false)
+  const [selectedCenterIds, setSelectedCenterIds] = useState<Set<string>>(new Set())
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
   const prevSosCountRef = useRef(0)
   const seenExceptionsRef = useRef<Set<string> | null>(null)
@@ -603,7 +606,7 @@ export default function AdminPage() {
       list = list.filter(
         (c) =>
           c.name.toLowerCase().includes(q) ||
-          c.code.toLowerCase().includes(q) ||
+          (c.code || '').toLowerCase().includes(q) ||
           (c.districtName && c.districtName.toLowerCase().includes(q)),
       )
     }
@@ -690,7 +693,7 @@ export default function AdminPage() {
   const handleFocusIncidentLocation = (inc: LiveIncidentRecord) => {
     const matchedOfficer = fleetOfficers.find((o) => o.id === inc.reportedBy)
     const matchedCenter = examCenters.find(
-      (c) => c.code === inc.centerCode || c.name === inc.centerName,
+      (c) => (c.code && inc.centerCode && c.code === inc.centerCode) || c.name === inc.centerName,
     )
     setActiveTab('map')
     if (matchedOfficer) {
@@ -996,9 +999,61 @@ export default function AdminPage() {
     setFeedback(
       isEdit
         ? `Updated check-in area and centre configuration for ${payload.name}`
-        : `Registered new examination centre ${payload.name} (${payload.code})`,
+        : `Registered new examination centre ${payload.name}${payload.code ? ` (${payload.code})` : ''}`,
     )
     loadDashboardData(true)
+  }
+
+  const toggleSelectCenter = (id: string) => {
+    setSelectedCenterIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const visibleCenterIds = useMemo(
+    () => filteredCenters.map((c) => c.id).filter((id): id is string => Boolean(id)),
+    [filteredCenters],
+  )
+  const allVisibleCentersSelected =
+    visibleCenterIds.length > 0 && visibleCenterIds.every((id) => selectedCenterIds.has(id))
+  const someVisibleCentersSelected = visibleCenterIds.some((id) => selectedCenterIds.has(id))
+
+  const toggleSelectAllVisibleCenters = () => {
+    setSelectedCenterIds((prev) => {
+      const next = new Set(prev)
+      if (allVisibleCentersSelected) {
+        for (const id of visibleCenterIds) next.delete(id)
+      } else {
+        for (const id of visibleCenterIds) next.add(id)
+      }
+      return next
+    })
+  }
+
+  const handleBulkDeleteCenters = async () => {
+    const ids = Array.from(selectedCenterIds)
+    if (ids.length === 0) return
+    setIsBulkDeleting(true)
+    try {
+      const res = await fetch('/api/centers', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Failed to delete centres')
+      setFeedback(data?.message || `${ids.length} examination centre(s) deleted`)
+      setSelectedCenterIds(new Set())
+      setShowBulkDeleteConfirm(false)
+      loadDashboardData(true)
+    } catch (err: any) {
+      setFeedback(err?.message || 'Failed to delete examination centres')
+    } finally {
+      setIsBulkDeleting(false)
+    }
   }
 
   // Incident Create / Update Workflow
@@ -2351,19 +2406,51 @@ export default function AdminPage() {
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-3.5">
-                      {filteredCenters.map((center, idx) => (
-                        <MobileCenterCard
-                          key={center.id || center.code}
-                          index={idx + 1}
-                          center={center}
-                          atCentreCount={officersAtCentreByCode[center.code] || 0}
-                          onFocus={handleCenterFocus}
-                          onEdit={(c) => setCenterModalState({ mode: 'edit', center: c })}
-                          onDelete={setCenterToDelete}
-                        />
-                      ))}
-                    </div>
+                    <>
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#22263C] bg-[#11131F] px-3 py-2.5">
+                        <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allVisibleCentersSelected}
+                            ref={(el) => { if (el) el.indeterminate = someVisibleCentersSelected && !allVisibleCentersSelected }}
+                            onChange={toggleSelectAllVisibleCenters}
+                            className="size-4 accent-indigo-500 cursor-pointer"
+                          />
+                          <span>Select all shown</span>
+                        </label>
+                        {selectedCenterIds.size > 0 && <span className="text-xs text-slate-400">{selectedCenterIds.size} selected</span>}
+                      </div>
+                      {selectedCenterIds.size > 0 && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/5 px-3 py-2.5">
+                          <span className="text-xs font-semibold text-slate-200">{selectedCenterIds.size} selected</span>
+                          <button
+                            type="button"
+                            onClick={() => setShowBulkDeleteConfirm(true)}
+                            className="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                          >
+                            Delete Selected
+                          </button>
+                        </div>
+                      )}
+                      <div className="space-y-3.5">
+                        {filteredCenters.map((center, idx) => {
+                          const centerKey = center.id || center.code || `center-${idx}`
+                          return (
+                            <MobileCenterCard
+                              key={centerKey}
+                              index={idx + 1}
+                              center={center}
+                              atCentreCount={officersAtCentreByCode[center.code || ''] || 0}
+                              selected={selectedCenterIds.has(centerKey)}
+                              onToggleSelect={(c) => toggleSelectCenter(c.id || c.code || centerKey)}
+                              onFocus={handleCenterFocus}
+                              onEdit={(c) => setCenterModalState({ mode: 'edit', center: c })}
+                              onDelete={setCenterToDelete}
+                            />
+                          )
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -2550,21 +2637,60 @@ export default function AdminPage() {
                     </button>
                   </div>
                 ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#22263C] bg-[#0E111D] px-3 py-2.5">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleCentersSelected}
+                          ref={(el) => { if (el) el.indeterminate = someVisibleCentersSelected && !allVisibleCentersSelected }}
+                          onChange={toggleSelectAllVisibleCenters}
+                          className="size-4 accent-indigo-500 cursor-pointer"
+                        />
+                        <span>Select all shown ({filteredCenters.length})</span>
+                      </label>
+                      {selectedCenterIds.size > 0 && (
+                        <span className="text-xs text-slate-400">{selectedCenterIds.size} selected</span>
+                      )}
+                    </div>
+
+                    {selectedCenterIds.size > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/5 px-3 py-2.5">
+                        <span className="text-xs font-semibold text-slate-200">{selectedCenterIds.size} selected</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowBulkDeleteConfirm(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" /> Delete Selected
+                        </button>
+                      </div>
+                    )}
+
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
                     {filteredCenters.map((center, index) => {
                       const hasOpenInc = (center.openIncidentsCount || 0) > 0
-                      const atCentre = officersAtCentreByCode[center.code] || 0
+                      const atCentre = officersAtCentreByCode[center.code || ''] || 0
                       const assigned = center.totalMonitors || 0
                       const radius = effectiveRadius(center.radius)
                       const isCustomRadius = radius !== defaultRadiusMeters
-                      const menuId = center.id || center.code
+                      const menuId = center.id || center.code || `center-${index}`
+                      const centerKey = center.id || center.code || `center-${index}`
+                      const isSelected = selectedCenterIds.has(centerKey)
                       return (
                         <div
-                          key={center.code}
-                          className="relative flex flex-col rounded-2xl border border-[#22263C] bg-[#11131F] hover:border-indigo-500/40 transition-all duration-200 p-4 sm:p-5 shadow-md"
+                          key={centerKey}
+                          className={`relative flex flex-col rounded-2xl border bg-[#11131F] hover:border-indigo-500/40 transition-all duration-200 p-4 sm:p-5 shadow-md ${isSelected ? 'border-indigo-400/60 ring-1 ring-indigo-400/30' : 'border-[#22263C]'}`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectCenter(centerKey)}
+                                aria-label={`Select ${center.name}`}
+                                className="mt-2.5 size-4 accent-indigo-500 cursor-pointer shrink-0"
+                              />
                               <div className="size-10 rounded-xl bg-[#1E2B7B]/60 border border-[#F6D300]/30 flex items-center justify-center text-[#F6D300] font-semibold text-sm shrink-0">
                                 {String(index + 1).padStart(2, '0')}
                               </div>
@@ -2573,10 +2699,11 @@ export default function AdminPage() {
                                   {center.name}
                                 </h3>
                                 <p className="text-xs text-slate-400 mt-1">
-                                  Centre code{' '}
-                                  <span className="font-semibold text-slate-300 tabular-nums">
-                                    {center.code}
-                                  </span>
+                                  {center.code ? (
+                                    <>Centre code <span className="font-semibold text-slate-300 tabular-nums">{center.code}</span></>
+                                  ) : (
+                                    <span className="text-amber-400/85 font-medium">No centre code — click Edit to add</span>
+                                  )}
                                   {center.districtName ? <> · {center.districtName}</> : null}
                                 </p>
                               </div>
@@ -2695,6 +2822,7 @@ export default function AdminPage() {
                       )
                     })}
                   </div>
+                  </>
                 )}
               </div>
             </>
@@ -2909,6 +3037,17 @@ export default function AdminPage() {
         onClose={() => setShowImportModal(false)}
         onImported={() => loadDashboardData(true)}
         existingCenterNames={new Set(examCenters.map((c) => `${c.name.trim().toLowerCase()}|${(c.districtName || '').trim().toLowerCase()}`))}
+      />
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        title={`Delete ${selectedCenterIds.size} examination centre(s)?`}
+        description="This will permanently delete the selected examination centre(s) from the database. Assigned officers and incidents linked to them will be unlinked/removed as needed. This action cannot be undone."
+        confirmLabel={isBulkDeleting ? 'Deleting…' : 'Delete Selected'}
+        tone="danger"
+        busy={isBulkDeleting}
+        onConfirm={handleBulkDeleteCenters}
+        onCancel={() => { if (!isBulkDeleting) setShowBulkDeleteConfirm(false) }}
       />
 
       {/* MODAL: LOG NEW INCIDENT */}

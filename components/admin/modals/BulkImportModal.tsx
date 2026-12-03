@@ -13,12 +13,14 @@ import {
   MapPin,
   SkipForward,
 } from 'lucide-react'
+import { geocodeWithFallback, normalizeSchoolQuery, type GeocodeHit } from '@/lib/geocode'
 
 type GeocodeStatus = 'pending' | 'locating' | 'auto-located' | 'needs-pin' | 'duplicate' | 'saved' | 'error'
 
 export interface ImportRow {
   id: string
   name: string
+  code: string | null
   district: string
   region: string
   lat: number | null
@@ -46,16 +48,18 @@ function normKey(name: string, district: string) {
   return `${name.trim().toLowerCase()}|${district.trim().toLowerCase()}`
 }
 
-function parseImportPayload(raw: unknown): { name: string; district: string; region: string }[] {
-  const rows: { name: string; district: string; region: string }[] = []
+function parseImportPayload(raw: unknown): { name: string; code: string | null; district: string; region: string }[] {
+  const rows: { name: string; code: string | null; district: string; region: string }[] = []
 
   const push = (item: any, fallbackRegion?: string) => {
     if (!item || typeof item !== 'object') return
     const name = String(item.name ?? item.school ?? item.centerName ?? '').trim()
     const district = String(item.district ?? item.districtName ?? '').trim()
     const region = String(item.region ?? item.regionName ?? fallbackRegion ?? '').trim()
+    const rawCode = item.code ?? item.centre_code ?? item.centerCode ?? item.centreCode
+    const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : null
     if (!name) return
-    rows.push({ name, district, region })
+    rows.push({ name, code, district, region })
   }
 
   if (Array.isArray(raw)) {
@@ -78,22 +82,22 @@ function parseImportPayload(raw: unknown): { name: string; district: string; reg
   return rows
 }
 
-async function geocodeSchool(name: string, district: string, region: string): Promise<SchoolSuggestion | null> {
-  const query = [name, district, region, 'Ghana'].filter(Boolean).join(', ')
-  const url =
-    'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=gh&q=' +
-    encodeURIComponent(query)
-  const res = await fetch(url, {
+async function geocodeViaProxy(query: string): Promise<GeocodeHit[]> {
+  const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}&limit=1`, {
     headers: { Accept: 'application/json' },
   })
-  if (!res.ok) throw new Error(`Geocode ${res.status}`)
-  const data = (await res.json()) as any[]
-  if (!Array.isArray(data) || data.length === 0) return null
-  const hit = data[0]
-  const lat = Number(hit.lat)
-  const lng = Number(hit.lon)
-  if (Number.isNaN(lat) || Number.isNaN(lng)) return null
-  return { lat, lng, display: String(hit.display_name ?? '') }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(String(data?.error || `Geocode ${res.status}`))
+  const results = Array.isArray(data?.results) ? data.results : []
+  return results
+    .map((r: any) => ({
+      lat: Number(r.lat),
+      lng: Number(r.lng),
+      display: String(r.display || ''),
+      name: String(r.name || ''),
+      address: r.address || {},
+    }))
+    .filter((r: GeocodeHit) => Number.isFinite(r.lat) && Number.isFinite(r.lng))
 }
 
 function statusLabel(status: GeocodeStatus) {
@@ -175,6 +179,7 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
           mapped.push({
             id: `${key}-${mapped.length}`,
             name: item.name,
+            code: item.code,
             district: item.district,
             region: item.region,
             lat: null,
@@ -221,11 +226,12 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
       let message: string | undefined
 
       try {
-        const hit = await geocodeSchool(row.name, row.district, row.region)
-        if (hit) {
-          lat = hit.lat
-          lng = hit.lng
-          geoStatus = 'auto-located'
+        const geo = await geocodeWithFallback(geocodeViaProxy, row.name, row.district, row.region)
+        if (geo.hit) {
+          lat = geo.hit.lat
+          lng = geo.hit.lng
+          geoStatus = geo.fallback === 'district' ? 'needs-pin' : 'auto-located'
+          message = geo.warning || (geo.fallback === 'district' ? 'Centered on district — drag pin to exact location.' : undefined)
         } else {
           geoStatus = 'needs-pin'
           message = 'No geocode result — needs map pin'
@@ -245,7 +251,7 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: row.name,
-            code: `IMP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`.toUpperCase(),
+            code: row.code || null,
             lat: saveLat,
             lng: saveLng,
             radius: 150,
@@ -366,6 +372,7 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
                   <thead className="bg-[#0D1020] text-slate-400">
                     <tr>
                       <th className="text-left font-semibold px-3 py-2.5">School name</th>
+                      <th className="text-left font-semibold px-3 py-2.5">Code</th>
                       <th className="text-left font-semibold px-3 py-2.5">District</th>
                       <th className="text-left font-semibold px-3 py-2.5">Region</th>
                       <th className="text-left font-semibold px-3 py-2.5">Geocode status</th>
@@ -376,6 +383,9 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
                     {rows.map((r) => (
                       <tr key={r.id} className="border-t border-[#1C2237] align-top">
                         <td className="px-3 py-2.5 text-slate-200 font-medium">{r.name}</td>
+                        <td className="px-3 py-2.5 text-slate-300">
+                          {r.code ? r.code : <span className="text-amber-400/80 text-[11px]">No code</span>}
+                        </td>
                         <td className="px-3 py-2.5 text-slate-300">{r.district || <span className="text-slate-500">—</span>}</td>
                         <td className="px-3 py-2.5 text-slate-300">{r.region || <span className="text-slate-500">—</span>}</td>
                         <td className="px-3 py-2.5">

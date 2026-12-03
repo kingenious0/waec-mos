@@ -57,7 +57,7 @@ export const officerUpdateSchema = z.object({
 
 export const centerCreateSchema = z.object({
   name: z.string().trim().min(2).max(160),
-  code: z.string().trim().min(1).max(30),
+  code: z.string().trim().max(30).optional().nullable(),
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
   radius: z.coerce.number().int().min(25).max(5000).optional(),

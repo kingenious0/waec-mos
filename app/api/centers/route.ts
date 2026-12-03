@@ -5,7 +5,7 @@ import { recordAuditLog } from '@/lib/db/audit'
 import { parseGeofenceRadiusMeters } from '@/lib/settings-utils'
 import { requireUser, requireAdmin } from '@/lib/auth/guard'
 import { centerCreateSchema, centerUpdateSchema } from '@/lib/validation-schemas'
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, inArray } from 'drizzle-orm'
 
 function slugify(value: string): string {
   return value
@@ -228,30 +228,36 @@ export async function POST(request: Request) {
     const actorId = gate.user.id
     const actorName = gate.user.name
 
-    if (!name || !code || lat === undefined || lng === undefined) {
-      return NextResponse.json({ error: 'Name, code, latitude, and longitude are required' }, { status: 400 })
+    if (!name || lat === undefined || lng === undefined) {
+      return NextResponse.json({ error: 'Name, latitude, and longitude are required' }, { status: 400 })
     }
+
+    const cleanCode = typeof code === 'string' ? code.trim() : ''
+    const centerCode = cleanCode ? cleanCode : null
 
     const resolvedDistrictId = await resolveDistrictId({ districtId, districtName, regionName })
 
-    const existing = await db
-      .select({ id: schema.examinationCenters.id })
-      .from(schema.examinationCenters)
-      .where(eq(schema.examinationCenters.centerCode, String(code).trim()))
-      .limit(1)
+    if (centerCode) {
+      const existing = await db
+        .select({ id: schema.examinationCenters.id })
+        .from(schema.examinationCenters)
+        .where(eq(schema.examinationCenters.centerCode, centerCode))
+        .limit(1)
 
-    if (existing.length > 0) {
-      return NextResponse.json({ error: 'An examination center with this index code already exists' }, { status: 409 })
+      if (existing.length > 0) {
+        return NextResponse.json({ error: 'An examination center with this index code already exists' }, { status: 409 })
+      }
     }
 
-    const newCenterId = `cnt-${String(code).trim()}`
+    const baseId = centerCode ? slugify(centerCode) : slugify(String(name))
+    const newCenterId = `cnt-${baseId || 'center'}-${Date.now().toString(36).slice(-6)}`
 
     const [created] = await db
       .insert(schema.examinationCenters)
       .values({
         id: newCenterId,
         centerName: String(name).trim(),
-        centerCode: String(code).trim(),
+        centerCode,
         districtId: resolvedDistrictId,
         latitude: Number(lat).toFixed(8),
         longitude: Number(lng).toFixed(8),
@@ -268,7 +274,7 @@ export async function POST(request: Request) {
       entityType: 'examination_centers',
       entityId: newCenterId,
       details: {
-        message: `${actorName || 'Command'} registered center ${created.centerName} (${created.centerCode}) with ${created.geofenceRadiusMeters}m geofence`,
+        message: `${actorName || 'Command'} registered center ${created.centerName}${created.centerCode ? ` (${created.centerCode})` : ''} with ${created.geofenceRadiusMeters}m geofence`,
         centerName: created.centerName,
       },
     })
@@ -306,7 +312,20 @@ export async function PUT(request: Request) {
 
     const updates: Record<string, unknown> = {}
     if (name !== undefined && String(name).trim()) updates.centerName = String(name).trim()
-    if (code !== undefined && String(code).trim()) updates.centerCode = String(code).trim()
+    if (code !== undefined) {
+      const cleanCode = String(code ?? '').trim()
+      updates.centerCode = cleanCode ? cleanCode : null
+      if (cleanCode) {
+        const dup = await db
+          .select({ id: schema.examinationCenters.id })
+          .from(schema.examinationCenters)
+          .where(eq(schema.examinationCenters.centerCode, cleanCode))
+          .limit(1)
+        if (dup[0] && dup[0].id !== id) {
+          return NextResponse.json({ error: 'An examination center with this index code already exists' }, { status: 409 })
+        }
+      }
+    }
     if (lat !== undefined && !Number.isNaN(Number(lat))) updates.latitude = Number(lat).toFixed(8)
     if (lng !== undefined && !Number.isNaN(Number(lng))) updates.longitude = Number(lng).toFixed(8)
     if (radius !== undefined && !Number.isNaN(Number(radius))) updates.geofenceRadiusMeters = Math.max(25, Number(radius))
@@ -357,14 +376,25 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Database not connected' }, { status: 500 })
     }
 
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get('id')
-    const actorId = gate.user.id
-    const actorName = gate.user.name
+    const url = new URL(request.url)
+    let ids: string[] = []
+    const queryId = url.searchParams.get('id')
+    if (queryId) ids = [queryId]
+    try {
+      const body = await request.json()
+      if (Array.isArray(body?.ids)) ids = body.ids.map((v: any) => String(v)).filter(Boolean)
+      if (!ids.length && body?.id) ids = [String(body.id)]
+    } catch {
+      // no JSON body is fine for ?id=...
+    }
 
-    if (!id) {
+    ids = Array.from(new Set(ids))
+    if (ids.length === 0) {
       return NextResponse.json({ error: 'Center ID is required' }, { status: 400 })
     }
+
+    const actorId = gate.user.id
+    const actorName = gate.user.name
 
     const existing = await db
       .select({
@@ -373,23 +403,22 @@ export async function DELETE(request: Request) {
         code: schema.examinationCenters.centerCode,
       })
       .from(schema.examinationCenters)
-      .where(eq(schema.examinationCenters.id, id))
-      .limit(1)
+      .where(inArray(schema.examinationCenters.id, ids))
 
     if (existing.length === 0) {
-      return NextResponse.json({ error: 'Examination center not found' }, { status: 404 })
+      return NextResponse.json({ error: 'No matching examination centers found' }, { status: 404 })
     }
 
-    const center = existing[0]
+    const foundIds = existing.map((c) => c.id)
 
-    // 1. Remove assignments associated with this center
-    await db.delete(schema.assignments).where(eq(schema.assignments.centerId, id))
+    // 1. Remove assignments associated with these centers
+    await db.delete(schema.assignments).where(inArray(schema.assignments.centerId, foundIds))
 
-    // 2. Unlink any incidents linked to this center
-    await db.update(schema.incidents).set({ centerId: null }).where(eq(schema.incidents.centerId, id))
+    // 2. Unlink any incidents linked to these centers
+    await db.update(schema.incidents).set({ centerId: null }).where(inArray(schema.incidents.centerId, foundIds))
 
-    // 3. Delete the examination center record
-    await db.delete(schema.examinationCenters).where(eq(schema.examinationCenters.id, id))
+    // 3. Delete the examination center records
+    await db.delete(schema.examinationCenters).where(inArray(schema.examinationCenters.id, foundIds))
 
     await recordAuditLog({
       actorId,
@@ -397,17 +426,24 @@ export async function DELETE(request: Request) {
       actorRole: 'ADMIN',
       action: 'CENTER_DELETED',
       entityType: 'examination_centers',
-      entityId: id,
+      entityId: foundIds.join(','),
       details: {
-        message: `${actorName} decommissioned examination center ${center.name} (${center.code})`,
-        centerName: center.name,
-        centerCode: center.code,
+        message:
+          foundIds.length === 1
+            ? `${actorName} decommissioned examination center ${existing[0].name}${existing[0].code ? ` (${existing[0].code})` : ''}`
+            : `${actorName} decommissioned ${foundIds.length} examination centers`,
+        count: foundIds.length,
+        centerIds: foundIds,
       },
     })
 
     return NextResponse.json({
       success: true,
-      message: `Center ${center.name} decommissioned successfully`,
+      deleted: foundIds.length,
+      message:
+        foundIds.length === 1
+          ? `Center ${existing[0].name} decommissioned successfully`
+          : `${foundIds.length} examination centres deleted successfully`,
     })
   } catch (error) {
     console.error('Failed to delete center:', error)

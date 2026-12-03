@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { normalizeSchoolQuery } from '@/lib/geocode'
 import { createPortal } from 'react-dom'
 import {
   X,
@@ -24,7 +25,7 @@ export interface DistrictOption {
 export interface ExamCenterFormPayload {
   id?: string
   name: string
-  code: string
+  code?: string | null
   lat: number
   lng: number
   radius: number
@@ -235,7 +236,7 @@ export function ExamCenterModal({
     if (mode === 'edit' && initialCenter) {
       const hasPin = Number(initialCenter.lat) !== 0 || Number(initialCenter.lng) !== 0
       setName(initialCenter.name)
-      setCode(initialCenter.code)
+      setCode(initialCenter.code || '')
       setLat(hasPin ? String(initialCenter.lat) : '6.6924')
       setLng(hasPin ? String(initialCenter.lng) : '-1.6241')
       setRadius(String(initialCenter.radius || defaultRadius))
@@ -284,13 +285,11 @@ export function ExamCenterModal({
   /* School search against OpenStreetMap Nominatim (Ghana only) */
   /* ------------------------------------------------------------------ */
   const runGeocode = useCallback(async (query: string, signal: AbortSignal) => {
-    const url =
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=gh&q=' +
-      encodeURIComponent(query)
-    const res = await fetch(url, { signal })
+    const url = `/api/geocode?q=${encodeURIComponent(query)}&limit=6`
+    const res = await fetch(url, { signal, headers: { Accept: 'application/json' } })
     if (!res.ok) throw new Error(`geocode ${res.status}`)
     const json = await res.json()
-    return Array.isArray(json) ? json : []
+    return Array.isArray(json?.results) ? json.results : []
   }, [])
 
   useEffect(() => {
@@ -309,18 +308,51 @@ export function ExamCenterModal({
       setIsSearching(true)
       setSearchNotice('')
       try {
-        let results = await runGeocode(query, controller.signal)
-        if (results.length === 0) {
-          const cleaned = stripCenterSuffix(query)
-          if (cleaned && cleaned !== query && cleaned.length >= 3) {
-            results = await runGeocode(cleaned, controller.signal)
+        const normalized = normalizeSchoolQuery(query)
+        const cleaned = stripCenterSuffix(normalized)
+        const districtHint = districtName.trim()
+        const regionHint = regionName.trim()
+
+        const attempts = [
+          [normalized, districtHint, regionHint ? `${regionHint}, Ghana` : 'Ghana'].filter(Boolean).join(', '),
+          [normalized, 'Ghana'].filter(Boolean).join(', '),
+          cleaned && cleaned !== normalized ? [cleaned, 'Ghana'].filter(Boolean).join(', ') : '',
+        ].filter((q, i, arr) => q && arr.indexOf(q) === i)
+
+        let results: any[] = []
+        for (const q of attempts) {
+          const r = await runGeocode(q, controller.signal)
+          if (controller.signal.aborted) return
+          if (r.length > 0) { results = r; break }
+        }
+
+        // District fallback: center map on district, warn.
+        if (results.length === 0 && (districtHint || regionHint)) {
+          const dq = [districtHint, regionHint ? `${regionHint} Region` : '', 'Ghana'].filter(Boolean).join(', ')
+          const dr = await runGeocode(dq, controller.signal)
+          if (controller.signal.aborted) return
+          if (dr.length > 0) {
+            const d = dr[0]
+            const place = districtHint || regionHint || 'district'
+            setSearchNotice(`School pin not found — centered on ${place}. Drag pin to exact location.`)
+            setSuggestions([{
+              id: -1,
+              name: place,
+              display: `District fallback: ${d.display || place}`,
+              lat: parseFloat(d.lat),
+              lng: parseFloat(d.lon),
+              address: d.address,
+              __fallback: 'district',
+            } as any])
+            return
           }
         }
+
         if (controller.signal.aborted) return
-        const mapped: SchoolSuggestion[] = results.map((r: any) => ({
-          id: r.place_id,
-          name: r.name || String(r.display_name).split(',')[0],
-          display: r.display_name,
+        const mapped: SchoolSuggestion[] = results.map((r: any, i: number) => ({
+          id: r.place_id ?? i,
+          name: r.name || String(r.display || '').split(',')[0],
+          display: r.display || '',
           lat: parseFloat(r.lat),
           lng: parseFloat(r.lon),
           address: r.address,
@@ -341,25 +373,28 @@ export function ExamCenterModal({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [name, isOpen, runGeocode])
+  }, [name, isOpen, runGeocode, districtName, regionName])
 
   const pickSchool = useCallback(
-    (school: SchoolSuggestion) => {
+    (school: SchoolSuggestion & { __fallback?: string }) => {
       const typed = name.trim()
-      // Preserve a manually typed suffix: "Amaniampong SHS center A"
-      // → picked "Amaniampong SHS" + " center A"
-      const suffixMatch = typed.match(/\b(?:center|centre|hall|block|site|campus)\s*[a-z0-9]+\b/i)
-      const nextName = suffixMatch ? `${school.name} ${suffixMatch[0]}` : school.name
+      const isFallback = school.__fallback === 'district'
+      if (!isFallback) {
+        const suffixMatch = typed.match(/\b(?:center|centre|hall|block|site|campus)\s*[a-z0-9]+\b/i)
+        const nextName = suffixMatch ? `${school.name} ${suffixMatch[0]}` : school.name
+        lastPickedQueryRef.current = nextName
+        setName(nextName)
+      } else {
+        lastPickedQueryRef.current = typed
+        setSearchNotice(`School pin not found — centered on ${school.name}. Drag pin to exact location.`)
+      }
 
-      // Adopt the canonical school name without re-triggering the search
-      lastPickedQueryRef.current = nextName
-      setName(nextName)
       setSuggestions([])
-      setSearchNotice('')
+      if (!isFallback) setSearchNotice('')
 
       setLat(school.lat.toFixed(6))
       setLng(school.lng.toFixed(6))
-      setCoordsAuto(true)
+      setCoordsAuto(!isFallback)
 
       const matched = findDistrict(school.display, school.address, districts)
       const derived = deriveDistrictName(school.address)
@@ -663,16 +698,18 @@ export function ExamCenterModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Index Code <span className="text-red-400">*</span>
+                  Index Code <span className="text-slate-500">(optional)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="050412"
                   className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3.5 py-2.5 text-xs text-[#F6D300] font-semibold placeholder:text-slate-500 focus:outline-hidden focus:border-sky-400"
                 />
+                {!code.trim() && (
+                  <p className="mt-1 text-[11px] text-amber-400/85">No centre code — add one when known.</p>
+                )}
               </div>
 
               <div>

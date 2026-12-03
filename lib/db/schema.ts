@@ -111,7 +111,7 @@ export const districts = pgTable('districts', {
 
 export const examinationCenters = pgTable('examination_centers', {
   id: text('id').primaryKey(),
-  centerCode: text('center_code').notNull().unique(),
+  centerCode: text('center_code').unique(),
   centerName: text('center_name').notNull(),
   districtId: text('district_id').notNull().references(() => districts.id),
   latitude: decimal('latitude', { precision: 10, scale: 8 }).notNull(),

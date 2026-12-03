@@ -9,6 +9,8 @@ interface MobileCenterCardProps {
   center: ExamCenter
   /** Officers with a FRESH update inside the check-in area (shared rule). */
   atCentreCount?: number
+  selected?: boolean
+  onToggleSelect?: (center: ExamCenter) => void
   onFocus: (center: ExamCenter) => void
   onEdit: (center: ExamCenter) => void
   onDelete: (center: ExamCenter) => void
@@ -24,6 +26,8 @@ export function MobileCenterCard({
   index,
   center,
   atCentreCount = 0,
+  selected = false,
+  onToggleSelect,
   onFocus,
   onEdit,
   onDelete,
@@ -39,8 +43,17 @@ export function MobileCenterCard({
   const needsPin = Number(center.lat) === 0 && Number(center.lng) === 0
 
   return (
-    <div className="relative rounded-2xl border border-[#22263C] bg-[#0E111D] p-4 space-y-3.5">
+    <div className={`relative rounded-2xl border bg-[#0E111D] p-4 space-y-3.5 ${selected ? 'border-indigo-400/60 ring-1 ring-indigo-400/30' : 'border-[#22263C]'}`}>
       <div className="flex items-start gap-3">
+        {onToggleSelect && (
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onToggleSelect(center)}
+            aria-label={`Select ${center.name}`}
+            className="mt-1 size-4 accent-indigo-500 cursor-pointer shrink-0"
+          />
+        )}
         <div className="size-12 shrink-0 rounded-xl bg-[#1E2B7B] border border-white/10 flex items-center justify-center text-lg font-semibold tabular-nums text-white">
           {String(index).padStart(2, '0')}
         </div>
@@ -73,8 +86,11 @@ export function MobileCenterCard({
             </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Centre code{' '}
-            <span className="font-semibold text-slate-300 tabular-nums">{center.code}</span>
+            {center.code ? (
+              <>Centre code <span className="font-semibold text-slate-300 tabular-nums">{center.code}</span></>
+            ) : (
+              <span className="text-amber-400/85 font-medium">No centre code — click Edit to add</span>
+            )}
             {district ? <> · {district}</> : ''}
           </p>
         </div>

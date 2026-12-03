@@ -34,7 +34,7 @@ interface PreProvisionOfficerModalProps {
   isOpen: boolean
   onClose: () => void
   onSubmit: (data: PreProvisionData) => void
-  examCenters: Array<{ code: string; name: string }>
+  examCenters: Array<{ code: string | null; name: string }>
 }
 
 export function PreProvisionOfficerModal({
@@ -83,7 +83,7 @@ export function PreProvisionOfficerModal({
       const currentExists = examCenters.some((c) => c.name === centerName)
       if (!centerName || !currentExists) {
         setCenterName(examCenters[0].name)
-        setCenterCode(examCenters[0].code)
+        setCenterCode(examCenters[0].code || '')
       }
     }
   }, [isOpen, examCenters, centerName])
@@ -94,7 +94,7 @@ export function PreProvisionOfficerModal({
     setCenterName(nameSelected)
     const matched = examCenters.find((c) => c.name === nameSelected)
     if (matched) {
-      setCenterCode(matched.code)
+      setCenterCode(matched.code || '')
     }
   }
 

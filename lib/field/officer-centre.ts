@@ -34,7 +34,7 @@ export interface OfficerCentrePick {
 
 export interface OfficerCentreDetail extends OfficerCentrePick {
   name: string
-  code: string
+  code: string | null
 }
 
 export interface OfficerVenueDetail extends OfficerCentreDetail {
@@ -62,9 +62,9 @@ export function pickOfficerCentre(candidates: CentreCandidates): OfficerCentrePi
 /** Name + code for a set of centre ids, so a resolved id can be shown anywhere. */
 export async function loadCentresById(
   centerIds: string[]
-): Promise<Map<string, { name: string; code: string }>> {
+): Promise<Map<string, { name: string; code: string | null }>> {
   const ids = Array.from(new Set(centerIds.filter(Boolean)))
-  const out = new Map<string, { name: string; code: string }>()
+  const out = new Map<string, { name: string; code: string | null }>()
   if (!isLiveDatabase || !db || ids.length === 0) return out
 
   const rows = await db

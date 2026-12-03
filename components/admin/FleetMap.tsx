@@ -92,7 +92,7 @@ export interface ArrivalsSummary {
 export interface ExamCenter {
   id?: string
   name: string
-  code: string
+  code: string | null
   lat: number
   lng: number
   radius: number
@@ -506,18 +506,19 @@ export default function FleetMap({
         // Full name, never truncated — wraps to two lines inside the pill.
         // The pill hides below zoom 15 (pins only) and on hover at any zoom.
         // The code is always labelled "Centre code" so a controller knows what it is.
+        const codeLabel = center.code ? `Centre code ${escapeHtml(center.code)}` : 'No centre code — click Edit to add'
         const centerIcon = L.divIcon({
           className: 'custom-center-marker',
           html: `
  <div class="waec-centre-marker" role="button" tabindex="0" title="${escapeHtml(
-   `${center.name} — Centre code ${center.code}`,
- )}" aria-label="${escapeHtml(`${center.name}, centre code ${center.code}`)}">
+   `${center.name} — ${center.code ? `Centre code ${center.code}` : 'No centre code'}`,
+ )}" aria-label="${escapeHtml(`${center.name}, ${center.code ? `centre code ${center.code}` : 'no centre code'}`)}">
  <div class="waec-centre-pin${hasBreach ? ' is-breach' : ''}"></div>
  <div class="waec-centre-pill${hasBreach ? ' is-breach' : ''}">
  <span class="waec-centre-pill-dot" aria-hidden="true"></span>
  <span class="waec-centre-pill-body">
  <span class="waec-centre-pill-name">${escapeHtml(center.name)}</span>
- <span class="waec-centre-pill-code">Centre code ${escapeHtml(center.code)}</span>
+ <span class="waec-centre-pill-code">${codeLabel}</span>
  </span>
  </div>
  </div>

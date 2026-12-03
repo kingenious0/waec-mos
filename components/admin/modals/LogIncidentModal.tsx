@@ -193,8 +193,8 @@ export function LogIncidentModal({
                 >
                   <option value="">Regional Command (General)</option>
                   {examCenters.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name} ({c.code})
+                    <option key={c.id || c.code || c.name} value={c.code || ''}>
+                      {c.name}{c.code ? ` (${c.code})` : ' (No centre code)'}
                     </option>
                   ))}
                 </select>
