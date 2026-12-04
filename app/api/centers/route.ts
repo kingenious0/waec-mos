@@ -411,10 +411,13 @@ export async function DELETE(request: Request) {
 
     const foundIds = existing.map((c) => c.id)
 
-    // 1. Remove assignments associated with these centers
+    // 1. Remove deployments tied to these centers (officer_deployments.centerId is RESTRICT)
+    await db.delete(schema.officerDeployments).where(inArray(schema.officerDeployments.centerId, foundIds))
+
+    // 2. Remove assignments associated with these centers
     await db.delete(schema.assignments).where(inArray(schema.assignments.centerId, foundIds))
 
-    // 2. Unlink any incidents linked to these centers
+    // 3. Unlink any incidents linked to these centers
     await db.update(schema.incidents).set({ centerId: null }).where(inArray(schema.incidents.centerId, foundIds))
 
     // 3. Delete the examination center records
