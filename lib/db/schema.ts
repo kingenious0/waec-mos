@@ -118,6 +118,7 @@ export const examinationCenters = pgTable('examination_centers', {
   longitude: decimal('longitude', { precision: 11, scale: 8 }).notNull(),
   geofenceRadiusMeters: integer('geofence_radius_meters').notNull().default(100),
   supervisorContact: text('supervisor_contact'),
+  verificationStatus: text('verification_status').notNull().default('unverified'),
   createdAt: timestamp('created_at').defaultNow(),
 })
 

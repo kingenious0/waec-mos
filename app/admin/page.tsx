@@ -35,6 +35,7 @@ import {
   Phone,
   AlertTriangle,
   Upload,
+  Download,
   Battery,
   Compass,
   Shield,
@@ -68,6 +69,13 @@ import { MobileOfficerSheet } from '@/components/admin/inspector/MobileOfficerSh
 import { MobileCenterCard } from '@/components/admin/centers/MobileCenterCard'
 import { formatGhanaPhone } from '@/lib/phone'
 import { isOfficerAtCentre, effectiveRadius } from '@/lib/presence'
+import {
+  exportCentresJSON,
+  exportCentresTXT,
+  exportCentresPDF,
+  normaliseCenter,
+  groupByRegion,
+} from '@/lib/centre-export'
 import { displayName } from '@/lib/name-utils'
 import {
   formatDayTime,
@@ -310,6 +318,8 @@ export default function AdminPage() {
   const [centerDistrictFilter, setCenterDistrictFilter] = useState('ALL')
   const [centerStatusFilter, setCenterStatusFilter] = useState<'ALL' | 'NEEDS_PIN'>('ALL')
   const [showImportModal, setShowImportModal] = useState(false)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [exportMode, setExportMode] = useState<'ALL' | 'FILTERED'>('FILTERED')
   const [selectedCenterIds, setSelectedCenterIds] = useState<Set<string>>(new Set())
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
@@ -592,6 +602,19 @@ export default function AdminPage() {
   )
 
   const centerNeedsPin = (c: ExamCenter) => Number(c.lat) === 0 && Number(c.lng) === 0
+
+  const statusLabelForVerification = (v: string | undefined): string => {
+    switch (v) {
+      case 'verified':
+        return 'Verified'
+      case 'provisional':
+        return 'Provisional'
+      case 'unverified':
+        return 'Unverified'
+      default:
+        return 'Unverified'
+    }
+  }
 
   const filteredCenters = useMemo(() => {
     let list = examCenters
@@ -1002,6 +1025,33 @@ export default function AdminPage() {
         : `Registered new examination centre ${payload.name}${payload.code ? ` (${payload.code})` : ''}`,
     )
     loadDashboardData(true)
+  }
+
+  // Export handlers
+  const centresForExport = useMemo(() => {
+    return exportMode === 'ALL' ? examCenters : filteredCenters
+  }, [examCenters, filteredCenters, exportMode])
+
+  const handleExportJSON = () => {
+    exportCentresJSON(centresForExport)
+    setExportMenuOpen(false)
+    setFeedback('Exported centres to JSON')
+  }
+
+  const handleExportTXT = () => {
+    exportCentresTXT(centresForExport)
+    setExportMenuOpen(false)
+    setFeedback('Exported centres to TXT')
+  }
+
+  const handleExportPDF = async () => {
+    setExportMenuOpen(false)
+    try {
+      await exportCentresPDF(centresForExport)
+      setFeedback('Exported centres to PDF')
+    } catch {
+      setFeedback('PDF export failed')
+    }
   }
 
   const toggleSelectCenter = (id: string) => {
@@ -2464,6 +2514,58 @@ export default function AdminPage() {
                     <Upload className="size-4" />
                     Import JSON
                   </button>
+
+                  {/* Export dropdown — mobile */}
+                  <div className="relative inline-block">
+                    <button
+                      type="button"
+                      onClick={() => setExportMenuOpen((v) => !v)}
+                      className="h-12 flex items-center gap-2 rounded-full border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] px-4 text-sm font-semibold text-slate-200 shadow-lg transition cursor-pointer"
+                    >
+                      <Download className="size-4" />
+                      Export
+                    </button>
+                    {exportMenuOpen && (
+                      <div className="absolute right-0 bottom-full z-40 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
+                        <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                          Export scope
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportJSON() }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                        >
+                          <span>JSON (shown)</span>
+                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setExportMode('ALL'); setExportMenuOpen(false); handleExportJSON() }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                        >
+                          <span>JSON (all)</span>
+                          <span className="text-[10px] text-slate-500">{examCenters.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportTXT() }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                        >
+                          <span>TXT (shown)</span>
+                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportPDF() }}
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                        >
+                          <span>PDF (shown)</span>
+                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setCenterModalState({ mode: 'create' })}
@@ -2508,6 +2610,57 @@ export default function AdminPage() {
                         <Upload className="size-3.5" />
                         <span>Import JSON</span>
                       </button>
+
+                      {/* Export dropdown — desktop */}
+                      <div className="relative inline-block">
+                        <button
+                          type="button"
+                          onClick={() => setExportMenuOpen((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] text-slate-200 px-3.5 py-2 text-xs font-semibold transition cursor-pointer shrink-0"
+                        >
+                          <Download className="size-3.5" />
+                          <span>Export</span>
+                        </button>
+                        {exportMenuOpen && (
+                          <div className="absolute right-0 bottom-full z-40 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
+                            <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                              Export scope
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportJSON() }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                            >
+                              <span>JSON (shown)</span>
+                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setExportMode('ALL'); setExportMenuOpen(false); handleExportJSON() }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                            >
+                              <span>JSON (all)</span>
+                              <span className="text-[10px] text-slate-500">{examCenters.length}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportTXT() }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                            >
+                              <span>TXT (shown)</span>
+                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportPDF() }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
+                            >
+                              <span>PDF (shown)</span>
+                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
 
                       <button
                         type="button"
@@ -2706,6 +2859,17 @@ export default function AdminPage() {
                                   )}
                                   {center.districtName ? <> · {center.districtName}</> : null}
                                 </p>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                    center.verificationStatus === 'verified'
+                                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                                      : center.verificationStatus === 'provisional'
+                                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                                      : 'border-slate-500/30 bg-slate-500/10 text-slate-300'
+                                  }`}
+                                >
+                                  {statusLabelForVerification(center.verificationStatus || 'unverified')}
+                                </span>
                               </div>
                             </div>
                             <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -3037,6 +3201,14 @@ export default function AdminPage() {
         onClose={() => setShowImportModal(false)}
         onImported={() => loadDashboardData(true)}
         existingCenterNames={new Set(examCenters.map((c) => `${c.name.trim().toLowerCase()}|${(c.districtName || '').trim().toLowerCase()}`))}
+        existingCenterByNameRegion={new Map(
+          examCenters
+            .filter((c) => c.name && c.regionName)
+            .map((c) => [
+              `${c.name.trim().toLowerCase()}|${c.regionName!.trim().toLowerCase()}`,
+              { id: c.id || '', code: c.code },
+            ])
+        )}
       />
 
       <ConfirmDialog

@@ -125,6 +125,7 @@ export async function GET(request: Request) {
         lng: schema.examinationCenters.longitude,
         radius: schema.examinationCenters.geofenceRadiusMeters,
         supervisorContact: schema.examinationCenters.supervisorContact,
+        verificationStatus: schema.examinationCenters.verificationStatus,
         districtId: schema.examinationCenters.districtId,
         districtName: schema.districts.name,
         regionName: schema.regions.name,
@@ -195,6 +196,7 @@ export async function GET(request: Request) {
         onSiteMonitors: onSiteCount,
         openIncidentsCount,
         supervisorContact: c.supervisorContact || '',
+        verificationStatus: c.verificationStatus || 'unverified',
         districtId: c.districtId,
         districtName: c.districtName || 'Kumasi Metropolitan',
         regionName: c.regionName || 'Ashanti Region',
@@ -224,7 +226,7 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
-    const { name, code, lat, lng, radius, districtId, districtName, regionName, supervisorContact } = parsed.data
+    const { name, code, lat, lng, radius, districtId, districtName, regionName, supervisorContact, verificationStatus } = parsed.data
     const actorId = gate.user.id
     const actorName = gate.user.name
 
@@ -263,6 +265,7 @@ export async function POST(request: Request) {
         longitude: Number(lng).toFixed(8),
         geofenceRadiusMeters: Number(radius) || 150,
         supervisorContact: supervisorContact || '',
+        verificationStatus: verificationStatus || 'unverified',
       })
       .returning()
 
@@ -302,7 +305,7 @@ export async function PUT(request: Request) {
         { status: 400 }
       )
     }
-    const { id, name, code, lat, lng, radius, districtId, districtName, regionName, supervisorContact } = parsed.data
+    const { id, name, code, lat, lng, radius, districtId, districtName, regionName, supervisorContact, verificationStatus } = parsed.data
     const actorId = gate.user.id
     const actorName = gate.user.name
 
@@ -337,6 +340,7 @@ export async function PUT(request: Request) {
       })
     }
     if (supervisorContact !== undefined) updates.supervisorContact = supervisorContact
+    if (verificationStatus !== undefined) updates.verificationStatus = verificationStatus
 
     const [updated] = await db
       .update(schema.examinationCenters)

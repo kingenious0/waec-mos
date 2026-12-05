@@ -12,10 +12,11 @@ import {
   AlertTriangle,
   MapPin,
   SkipForward,
+  RefreshCw,
 } from 'lucide-react'
 import { geocodeWithFallback, normalizeSchoolQuery, type GeocodeHit } from '@/lib/geocode'
 
-type GeocodeStatus = 'pending' | 'locating' | 'auto-located' | 'needs-pin' | 'duplicate' | 'saved' | 'error'
+type GeocodeStatus = 'pending' | 'locating' | 'auto-located' | 'needs-pin' | 'duplicate' | 'saved' | 'error' | 'sync'
 
 export interface ImportRow {
   id: string
@@ -23,9 +24,11 @@ export interface ImportRow {
   code: string | null
   district: string
   region: string
+  verificationStatus: 'verified' | 'provisional' | 'unverified'
   lat: number | null
   lng: number | null
   status: GeocodeStatus
+  existingCenterId: string | null
   message?: string
 }
 
@@ -34,6 +37,7 @@ interface BulkImportModalProps {
   onClose: () => void
   onImported: () => void
   existingCenterNames: Set<string> // lowercased "name|district"
+  existingCenterByNameRegion?: Map<string, { id: string; code: string | null }>
 }
 
 interface SchoolSuggestion {
@@ -48,8 +52,15 @@ function normKey(name: string, district: string) {
   return `${name.trim().toLowerCase()}|${district.trim().toLowerCase()}`
 }
 
-function parseImportPayload(raw: unknown): { name: string; code: string | null; district: string; region: string }[] {
-  const rows: { name: string; code: string | null; district: string; region: string }[] = []
+function parseImportPayload(raw: unknown): { name: string; code: string | null; district: string; region: string; verificationStatus: 'verified' | 'provisional' | 'unverified' }[] {
+  const rows: { name: string; code: string | null; district: string; region: string; verificationStatus: 'verified' | 'provisional' | 'unverified' }[] = []
+
+  const validStatus = (v: unknown): 'verified' | 'provisional' | 'unverified' => {
+    if (typeof v === 'string' && ['verified', 'provisional', 'unverified'].includes(v.trim().toLowerCase())) {
+      return v.trim().toLowerCase() as 'verified' | 'provisional' | 'unverified'
+    }
+    return 'unverified'
+  }
 
   const push = (item: any, fallbackRegion?: string) => {
     if (!item || typeof item !== 'object') return
@@ -58,8 +69,9 @@ function parseImportPayload(raw: unknown): { name: string; code: string | null; 
     const region = String(item.region ?? item.regionName ?? fallbackRegion ?? '').trim()
     const rawCode = item.code ?? item.centre_code ?? item.centerCode ?? item.centreCode
     const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : null
+    const verificationStatus = validStatus(item.verification_status ?? item.verificationStatus)
     if (!name) return
-    rows.push({ name, code, district, region })
+    rows.push({ name, code, district, region, verificationStatus })
   }
 
   if (Array.isArray(raw)) {
@@ -100,7 +112,7 @@ async function geocodeViaProxy(query: string): Promise<GeocodeHit[]> {
     .filter((r: GeocodeHit) => Number.isFinite(r.lat) && Number.isFinite(r.lng))
 }
 
-function statusLabel(status: GeocodeStatus) {
+function statusLabel(status: GeocodeStatus | 'sync') {
   switch (status) {
     case 'pending':
       return 'Pending'
@@ -110,6 +122,8 @@ function statusLabel(status: GeocodeStatus) {
       return 'Auto-Located'
     case 'needs-pin':
       return 'Needs Pin'
+    case 'sync':
+      return 'Sync Code'
     case 'duplicate':
       return 'Duplicate (skipped)'
     case 'saved':
@@ -119,7 +133,7 @@ function statusLabel(status: GeocodeStatus) {
   }
 }
 
-function statusClass(status: GeocodeStatus) {
+function statusClass(status: GeocodeStatus | 'sync') {
   switch (status) {
     case 'pending':
       return 'bg-slate-500/10 text-slate-300 border-slate-500/25'
@@ -129,6 +143,8 @@ function statusClass(status: GeocodeStatus) {
       return 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
     case 'needs-pin':
       return 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+    case 'sync':
+      return 'bg-indigo-500/10 text-indigo-300 border-indigo-500/25'
     case 'duplicate':
       return 'bg-slate-500/10 text-slate-400 border-slate-500/20'
     case 'saved':
@@ -138,21 +154,29 @@ function statusClass(status: GeocodeStatus) {
   }
 }
 
-export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNames }: BulkImportModalProps) {
+export function BulkImportModal({
+  isOpen,
+  onClose,
+  onImported,
+  existingCenterNames,
+  existingCenterByNameRegion,
+}: BulkImportModalProps) {
   const [rows, setRows] = useState<ImportRow[]>([])
   const [parseError, setParseError] = useState('')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [syncMode, setSyncMode] = useState(false)
   const stopRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const summary = useMemo(() => {
-    const s = { pending: 0, located: 0, needsPin: 0, duplicate: 0, saved: 0, error: 0 }
+    const s = { pending: 0, located: 0, needsPin: 0, duplicate: 0, saved: 0, error: 0, sync: 0 }
     for (const r of rows) {
       if (r.status === 'pending' || r.status === 'locating') s.pending++
       else if (r.status === 'auto-located' || r.status === 'saved') s.located++
       else if (r.status === 'needs-pin') s.needsPin++
       else if (r.status === 'duplicate') s.duplicate++
+      else if (r.status === 'sync') s.sync++
       else if (r.status === 'error') s.error++
     }
     return s
@@ -176,16 +200,27 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
           const isDupInFile = seen.has(key)
           seen.add(key)
           const isDupExisting = existingCenterNames.has(key)
+          const existingMatch = existingCenterByNameRegion?.get(normKey(item.name, item.region))
+          const isSyncCandidate = syncMode && existingMatch && !isDupInFile
+
           mapped.push({
-            id: `${key}-${mapped.length}`,
+            id: existingMatch?.id || `${key}-${mapped.length}`,
             name: item.name,
             code: item.code,
             district: item.district,
             region: item.region,
+            verificationStatus: item.verificationStatus,
             lat: null,
             lng: null,
-            status: isDupInFile || isDupExisting ? 'duplicate' : 'pending',
-            message: isDupExisting ? 'Already exists' : isDupInFile ? 'Duplicate in file' : undefined,
+            status: isSyncCandidate ? 'sync' : isDupInFile || isDupExisting ? 'duplicate' : 'pending',
+            message: isSyncCandidate
+              ? 'Will replace code from JSON'
+              : isDupExisting
+              ? 'Already exists'
+              : isDupInFile
+              ? 'Duplicate in file'
+              : undefined,
+            existingCenterId: existingMatch?.id || null,
           })
         }
         setRows(mapped)
@@ -212,7 +247,9 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
     if (running) return
     stopRef.current = false
     setRunning(true)
-    const queue = rows.filter((r) => r.status === 'pending' || r.status === 'needs-pin' || r.status === 'error')
+    const queue = rows.filter(
+      (r) => r.status === 'pending' || r.status === 'needs-pin' || r.status === 'error' || r.status === 'sync',
+    )
     setProgress({ done: 0, total: queue.length })
 
     let done = 0
@@ -245,11 +282,13 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
       // found by the "Needs Pin Verification" filter and fixed on the map.
       const saveLat = lat ?? 0
       const saveLng = lng ?? 0
+      const isSync = Boolean(row.existingCenterId)
       try {
         const res = await fetch('/api/centers', {
-          method: 'POST',
+          method: isSync ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...(isSync ? { id: row.existingCenterId } : {}),
             name: row.name,
             code: row.code || null,
             lat: saveLat,
@@ -257,6 +296,7 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
             radius: 150,
             districtName: row.district,
             regionName: row.region,
+            verificationStatus: row.verificationStatus,
           }),
         })
         const data = await res.json().catch(() => ({}))
@@ -334,11 +374,33 @@ export function BulkImportModal({ isOpen, onClose, onImported, existingCenterNam
             <button
               type="button"
               onClick={runImport}
-              disabled={running || rows.every((r) => !['pending', 'needs-pin', 'error'].includes(r.status))}
+              disabled={
+                running ||
+                rows.every(
+                  (r) =>
+                    !['pending', 'needs-pin', 'error', 'sync'].includes(r.status),
+                )
+              }
               className="inline-flex items-center gap-2 rounded-xl bg-[#1E2B7B] hover:bg-[#28389E] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
             >
               {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
               {running ? `Locating ${progress.done}/${progress.total}…` : 'Start Auto-Locate & Upload'}
+            </button>
+
+            {/* Sync / Replace Codes toggle */}
+            <button
+              type="button"
+              onClick={() => setSyncMode((v) => !v)}
+              disabled={running}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
+                syncMode
+                  ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
+                  : 'border-[#22263C] bg-[#161B2E] text-slate-300 hover:text-white'
+              }`}
+              title="When on, re-importing matches centres by name + region and replaces their Index Code from the JSON (overwrites IMP-… codes)."
+            >
+              <RefreshCw className="size-4" />
+              <span>{syncMode ? 'Sync On' : 'Sync Off'}</span>
             </button>
             {running && (
               <button

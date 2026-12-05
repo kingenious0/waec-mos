@@ -65,6 +65,7 @@ export const centerCreateSchema = z.object({
   districtName: z.string().optional(),
   regionName: z.string().optional(),
   supervisorContact: z.string().optional(),
+  verificationStatus: z.enum(['verified', 'provisional', 'unverified']).default('unverified'),
 })
 
 export const centerUpdateSchema = centerCreateSchema.partial().extend({

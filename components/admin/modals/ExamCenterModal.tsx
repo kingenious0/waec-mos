@@ -33,6 +33,7 @@ export interface ExamCenterFormPayload {
   districtName: string
   regionName?: string
   supervisorContact: string
+  verificationStatus?: string
 }
 
 interface SchoolSuggestion {
@@ -170,6 +171,7 @@ export function ExamCenterModal({
   const [districtAuto, setDistrictAuto] = useState(false)
   const [coordsAuto, setCoordsAuto] = useState(false)
   const [supervisorContact, setSupervisorContact] = useState('')
+  const [verificationStatus, setVerificationStatus] = useState('unverified')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -248,6 +250,7 @@ export function ExamCenterModal({
       )
       setRegionName(initialCenter.regionName || '')
       setSupervisorContact(initialCenter.supervisorContact || '')
+      setVerificationStatus(initialCenter.verificationStatus || 'unverified')
       setCoordsAuto(false)
       setDistrictAuto(false)
     } else {
@@ -260,6 +263,7 @@ export function ExamCenterModal({
       setDistrictName(districts[0]?.name || 'Kumasi Metropolitan')
       setRegionName('')
       setSupervisorContact('')
+      setVerificationStatus('unverified')
       setCoordsAuto(false)
       setDistrictAuto(false)
     }
@@ -582,6 +586,7 @@ export function ExamCenterModal({
         districtName: districtName.trim(),
         regionName: regionName.trim() || undefined,
         supervisorContact: supervisorContact.trim(),
+        verificationStatus,
       })
       onClose()
     } catch (err: any) {
@@ -759,6 +764,21 @@ export function ExamCenterModal({
                   )}
                 </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Verification Status
+                </label>
+                <select
+                  value={verificationStatus}
+                  onChange={(e) => setVerificationStatus(e.target.value)}
+                  className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3.5 py-2.5 text-xs text-white focus:outline-hidden focus:border-sky-400"
+                >
+                  <option value="verified">Verified</option>
+                  <option value="provisional">Provisional</option>
+                  <option value="unverified">Unverified</option>
+                </select>
+              </div>
             </div>
 
             {/* EMBEDDED MAP: pin + live geofence preview */}
@@ -890,6 +910,21 @@ export function ExamCenterModal({
                   placeholder="+233 24 000 0000"
                   className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-hidden focus:border-sky-400"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Verification Status
+                </label>
+                <select
+                  value={verificationStatus}
+                  onChange={(e) => setVerificationStatus(e.target.value)}
+                  className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3.5 py-2.5 text-xs text-white focus:outline-hidden focus:border-sky-400"
+                >
+                  <option value="verified">Verified</option>
+                  <option value="provisional">Provisional</option>
+                  <option value="unverified">Unverified</option>
+                </select>
               </div>
             </div>
 

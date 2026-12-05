@@ -104,6 +104,7 @@ export interface ExamCenter {
   districtId?: string
   districtName?: string
   regionName?: string
+  verificationStatus?: string
 }
 
 function escapeHtml(value: string): string {
