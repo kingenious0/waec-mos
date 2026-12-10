@@ -291,3 +291,13 @@ Gates before push: `npx tsc --noEmit` clean, `npm test` **89/89 passing** (8 fil
 ## 9. Final statement
 
 The system now covers the full WAEC field loop: HQ creates groups and links them to regions; leaders assign each officer to a school per day; the APK/PWA streams location into one shared arrival engine; check-in confirms presence; HQ sees only real exceptions; and a rare proof request resolves to the exact watermarked photo. The unslop pass removes fake and decorative UI without altering DB-backed operations. All light wrapper code is in the APK — rules are not duplicated — and every delivered gate passed before push.
+
+---
+
+## Export dropdown positioning fix � da05adc
+
+- Root cause: export menu used `bottom-full` (opened upward) and was clipped/hidden under the sticky top bar on Exam Centres.
+- Fix: menu now uses `top-full z-50` (opens downward below the Export button) on mobile + desktop; per-card ? menu left opening upward. Added outside-click close via `[data-export-menu]` mousedown handler.
+- Evidence (production https://waec-mos-prd.vercel.app, authenticated admin): menu rect y=115 vs button bottom=109 (6px gap); screenshot `export-dropdown-fixed4.png` shows JSON/TXT/PDF options fully visible below the button; outside click closes (0 open menus after click at 400,300).
+- Gates: `npx tsc --noEmit` clean, `npm test` 89/89, `npm run build` green. Pushed `da05adc` to main.
+
