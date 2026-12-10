@@ -324,6 +324,17 @@ export default function AdminPage() {
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
+  // Close the export dropdown when clicking anywhere outside it.
+  useEffect(() => {
+    if (!exportMenuOpen) return
+    const close = (e: MouseEvent) => {
+      const target = e.target as HTMLElement
+      if (!target.closest('[data-export-menu]')) setExportMenuOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [exportMenuOpen])
+
   const prevSosCountRef = useRef(0)
   const seenExceptionsRef = useRef<Set<string> | null>(null)
 
@@ -2516,7 +2527,7 @@ export default function AdminPage() {
                   </button>
 
                   {/* Export dropdown — mobile */}
-                  <div className="relative inline-block">
+                  <div data-export-menu className="relative inline-block">
                     <button
                       type="button"
                       onClick={() => setExportMenuOpen((v) => !v)}
@@ -2526,7 +2537,7 @@ export default function AdminPage() {
                       Export
                     </button>
                     {exportMenuOpen && (
-                      <div className="absolute right-0 bottom-full z-40 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
+                      <div data-export-menu className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-top-1">
                         <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
                           Export scope
                         </div>
@@ -2612,7 +2623,7 @@ export default function AdminPage() {
                       </button>
 
                       {/* Export dropdown — desktop */}
-                      <div className="relative inline-block">
+                      <div data-export-menu className="relative inline-block">
                         <button
                           type="button"
                           onClick={() => setExportMenuOpen((v) => !v)}
@@ -2622,7 +2633,7 @@ export default function AdminPage() {
                           <span>Export</span>
                         </button>
                         {exportMenuOpen && (
-                          <div className="absolute right-0 bottom-full z-40 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
+                          <div data-export-menu className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-top-1">
                             <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
                               Export scope
                             </div>
@@ -2943,7 +2954,7 @@ export default function AdminPage() {
                                   className="fixed inset-0 z-30 cursor-default"
                                   onClick={() => setOpenCentreMenuId(null)}
                                 />
-                                <div className="absolute right-0 bottom-full z-40 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
+                                <div className="absolute right-0 bottom-full z-50 mb-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-bottom-1">
                                   <button
                                     type="button"
                                     onClick={() => {
