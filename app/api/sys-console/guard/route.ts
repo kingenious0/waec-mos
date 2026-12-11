@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import { requireSystemOwner } from '@/lib/auth/guard'
+import { executeRows } from '@/lib/execute-rows'
 
 /** GET — owner only: protected-account status + anti-lockout verification. */
 export async function GET(request: NextRequest) {
@@ -17,9 +18,8 @@ export async function GET(request: NextRequest) {
               WHERE tgname = 'protect_system_owner' AND NOT tgisinternal
             ) AS active`,
       )
-      const rows = result as unknown as Array<Record<string, unknown>>
-      const first = Array.isArray(rows) ? (rows[0] as Record<string, unknown>) : undefined
-      triggerActive = Boolean(first?.active)
+      const rows = executeRows(result)
+      triggerActive = Boolean(rows[0]?.active)
     } catch {
       triggerActive = false
     }

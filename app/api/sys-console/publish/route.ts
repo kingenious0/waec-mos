@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import { requireSystemOwner } from '@/lib/auth/guard'
+import { executeRows } from '@/lib/execute-rows'
 
 /**
  * "Push Changes to Live" — owner only. Delegates to the atomic Postgres RPC
@@ -18,9 +19,7 @@ export async function POST(request: NextRequest) {
     const result = await db.execute(
       sql`SELECT publish_feature_flags(${gate.user.id}, true) AS version`,
     )
-    const rows = (result as unknown as Array<Record<string, unknown>>).flatMap((r) =>
-      Array.isArray(r) ? r : [r],
-    ) as Array<Record<string, unknown>>
+    const rows = executeRows(result)
     const version = Number(rows[0]?.version ?? rows[0]?.publish_feature_flags ?? 0) || null
     return NextResponse.json({ success: true, version })
   } catch (err) {

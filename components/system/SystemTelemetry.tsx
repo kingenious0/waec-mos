@@ -89,7 +89,10 @@ export function SystemTelemetry() {
         if (ownerRef.current) return res
         const url = typeof args[0] === 'string' ? args[0] : (args[0] as Request)?.url || ''
         const isApi = url.includes('/api/')
-        const isTelemetry = url.includes('/api/telemetry')
+        // The telemetry intake and the anonymous /me probe are expected to
+        // answer 401/204 in normal use — logging them only creates noise.
+        const isTelemetry =
+          url.includes('/api/telemetry') || url.includes('/api/auth/me')
         if (isApi && !isTelemetry && !res.ok) {
           let path = url
           try {

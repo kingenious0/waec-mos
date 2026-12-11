@@ -3,22 +3,9 @@ import { db, isLiveDatabase } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import { requireSystemOwner } from '@/lib/auth/guard'
 import { todayGmt } from '@/lib/field/group-assignment'
+import { executeRows, executeNum as num } from '@/lib/execute-rows'
 
-function rowsOf(result: unknown): Array<Record<string, unknown>> {
-  const arr = result as unknown[]
-  if (!Array.isArray(arr)) return []
-  // neon-http via drizzle returns rows directly; be tolerant of wrappers.
-  const first = arr[0] as Record<string, unknown> | undefined
-  if (first && Array.isArray((first as { rows?: unknown }).rows)) {
-    return (first as { rows: Array<Record<string, unknown>> }).rows
-  }
-  return arr as Array<Record<string, unknown>>
-}
-
-function num(v: unknown): number {
-  const n = Number(v ?? 0)
-  return Number.isFinite(n) ? n : 0
-}
+const rowsOf = executeRows
 
 /** GET — owner only: KPI cards + traffic-by-route for the console. */
 export async function GET(request: NextRequest) {
