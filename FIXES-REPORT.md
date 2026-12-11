@@ -343,3 +343,6 @@ Adapted to the actual stack (Drizzle/Postgres on Neon + custom auth; no Supabase
 
 - Clear Logs safety (follow-up to accidental clear): the original Clear Logs hard-deleted telemetry rows, so already-cleared rows (Dec 11 test traffic) are unrecoverable — no archive existed and Neon PITR is not reachable via SQL. Fixed going forward: DELETE now archives rows into system_telemetry_archive (cleared_at/cleared_by stamped) and POST /api/sys-console/telemetry/restore moves them back; console Telemetry tab gained a 'Restore cleared logs (N)' button driven by stats.archivedCount; confirm copy updated to 'Archive all logs'. Verified live cycle: 4 rows archived -> feed 0/archived 4 -> restored 4 -> feed 4/archive 0 (80860bf). Password eye toggles (762db61) also verified in browser on all three Guard-tab fields.
 
+
+- Console self-noise fix: the telemetry fetch wrapper was logging the console's own /api/sys-console/* 401s (after the 30-min idle session expiry) into its own error feed as anon rows. Wrapper now excludes /api/sys-console/* and /api/feature-flags (plus telemetry + auth/me); console loaders redirect to /login on 401 instead of polling a dead session. Cleaned 11 existing noise rows from system_telemetry (archive had none). Verified: feed query filter=api shows 0 sys-console rows; latest api errors are genuine 401 /api/auth/login attempts. (d35e550)
+
