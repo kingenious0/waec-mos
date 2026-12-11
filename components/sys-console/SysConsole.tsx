@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   Eye,
+  EyeOff,
   Flag,
   Gauge,
   Loader2,
@@ -861,6 +862,52 @@ function ConfigHint({ flagKey }: { flagKey: string }) {
   return <span className="text-[11px] text-slate-600">{hints[flagKey] || '{}'}</span>
 }
 
+/* ── Password field with show/hide eye toggle ─────────────────────────────── */
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+  minLength,
+  required,
+  inputClass,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete?: string
+  minLength?: number
+  required?: boolean
+  inputClass: string
+}) {
+  const [show, setShow] = useState(false)
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-semibold text-slate-400">{label}</span>
+      <span className="relative block">
+        <input
+          type={show ? 'text' : 'password'}
+          required={required}
+          minLength={minLength}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={inputClass}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? `Hide ${label}` : `Show ${label}`}
+          aria-pressed={show}
+          className="absolute right-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+        >
+          {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </span>
+    </label>
+  )
+}
+
 /* ── Tab 3: Developer & Access Guard ──────────────────────────────────────── */
 function GuardTab({
   owner,
@@ -921,7 +968,7 @@ function GuardTab({
   }
 
   const inputClass =
-    'w-full h-11 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400'
+    'w-full h-11 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400 pr-11'
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -987,40 +1034,31 @@ function GuardTab({
           trigger-safe transaction and is never written to the WAEC audit trail.
         </p>
         <form onSubmit={submitPassword} className="mt-4 space-y-3">
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-400">Current password</span>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-400">New password</span>
-            <input
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-400">Confirm new password</span>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className={inputClass}
-            />
-          </label>
+          <PasswordField
+            label="Current password"
+            required
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={setCurrentPassword}
+            inputClass={inputClass}
+          />
+          <PasswordField
+            label="New password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={setNewPassword}
+            inputClass={inputClass}
+          />
+          <PasswordField
+            label="Confirm new password"
+            required
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            inputClass={inputClass}
+          />
           <button
             type="submit"
             disabled={busy}
