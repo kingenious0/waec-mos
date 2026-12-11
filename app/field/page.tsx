@@ -189,7 +189,13 @@ export default function FieldPage() {
         router.push('/login')
         return
       }
-      if (s.role === 'ADMIN') {
+      // Developer mirror: the system owner previews the officer UI inside
+      // /sys-console (?sys_mirror=1) — don't bounce them to /admin.
+      const isOwnerMirror =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('sys_mirror') === '1' &&
+        Boolean((s as SessionData).isSystemOwner)
+      if (s.role === 'ADMIN' && !isOwnerMirror) {
         router.push('/admin')
         return
       }
