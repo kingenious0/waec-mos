@@ -89,10 +89,14 @@ export function SystemTelemetry() {
         if (ownerRef.current) return res
         const url = typeof args[0] === 'string' ? args[0] : (args[0] as Request)?.url || ''
         const isApi = url.includes('/api/')
-        // The telemetry intake and the anonymous /me probe are expected to
-        // answer 401/204 in normal use — logging them only creates noise.
+        // Telemetry intake, the anonymous /me probe, and the console's OWN
+        // APIs are expected to answer 401/204 in normal use (e.g. after the
+        // 30-minute idle session expiry) — logging them only spams the feed.
         const isTelemetry =
-          url.includes('/api/telemetry') || url.includes('/api/auth/me')
+          url.includes('/api/telemetry') ||
+          url.includes('/api/auth/me') ||
+          url.includes('/api/sys-console/') ||
+          url.includes('/api/feature-flags')
         if (isApi && !isTelemetry && !res.ok) {
           let path = url
           try {

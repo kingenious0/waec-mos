@@ -81,6 +81,13 @@ const CATEGORY_ORDER: FlagCategory[] = [
   'system_wide',
 ]
 
+/** Console session idle-expired (401) — stop polling dead APIs, go sign in. */
+function redirectToLoginIfUnauthorized(res: Response) {
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.location.href = '/login'
+  }
+}
+
 function formatWhen(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -235,6 +242,7 @@ function HealthBadge({ onToast }: { onToast: (m: string) => void }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/feature-flags?mode=preview', { cache: 'no-store' })
+      redirectToLoginIfUnauthorized(res)
       if (!res.ok) return
       const data = await res.json().catch(() => ({}))
       if (typeof data.version === 'number') setVersion(data.version)
@@ -285,6 +293,8 @@ function TelemetryTab({ onToast }: { onToast: (m: string) => void }) {
         fetch('/api/sys-console/stats', { cache: 'no-store' }),
         fetch(`/api/sys-console/telemetry?filter=${filter}&limit=120`, { cache: 'no-store' }),
       ])
+      redirectToLoginIfUnauthorized(statsRes)
+      redirectToLoginIfUnauthorized(rowsRes)
       if (statsRes.ok) setStats((await statsRes.json().catch(() => null)) as Stats | null)
       if (rowsRes.ok) {
         const data = await rowsRes.json().catch(() => ({}))
@@ -571,6 +581,7 @@ function FeaturesTab({ onToast }: { onToast: (m: string) => void }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/feature-flags?mode=preview', { cache: 'no-store' })
+      redirectToLoginIfUnauthorized(res)
       if (!res.ok) return
       const data = await res.json().catch(() => ({}))
       const list = (Array.isArray(data.flags) ? data.flags : []) as FeatureFlag[]
@@ -959,6 +970,7 @@ function GuardTab({
     let cancelled = false
     fetch('/api/sys-console/guard', { cache: 'no-store' })
       .then(async (res) => {
+        redirectToLoginIfUnauthorized(res)
         const data = await res.json().catch(() => ({}))
         if (!cancelled) setAntiLockout(Boolean(data.antiLockoutActive))
       })
