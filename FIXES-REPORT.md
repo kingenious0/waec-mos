@@ -301,3 +301,13 @@ The system now covers the full WAEC field loop: HQ creates groups and links them
 - Evidence (production https://waec-mos-prd.vercel.app, authenticated admin): menu rect y=115 vs button bottom=109 (6px gap); screenshot `export-dropdown-fixed4.png` shows JSON/TXT/PDF options fully visible below the button; outside click closes (0 open menus after click at 400,300).
 - Gates: `npx tsc --noEmit` clean, `npm test` 89/89, `npm run build` green. Pushed `da05adc` to main.
 
+
+---
+
+## Search bar fix + map Region Switcher — 8b012c3
+
+- Search (AdminTopNav): box widened w-64 -> w-64/xl:w-80 (320px at 1280px), right padding pr-11 so typed text/placeholder no longer slide under the / badge (placeholder clipped before). The / badge shortcut is now real: pressing / outside a text field focuses + selects the search; Escape blurs; a clear (x) button appears while a query is present.
+- Region pill (FleetMap): ' Regional Hub' template removed everywhere; clean labels via lib/region-name.ts (Ashanti / Ashanti Region / Ashanti Region Regional Hub all display as 'Ashanti Region', never doubled). Pill is now an interactive dropdown (ChevronDown): 'All Regions' + every region in examination_centers sorted by centre count, counts on each row; selecting a region filters centre pins, fleet officers, arrivals summary and exceptions, then fitBounds to that region; 'All Regions' resets and zooms out to Ghana bounds. REGIONAL_COORD/SUPERVISOR sessions are locked to their region (no chevron, switching disabled, clean label). Default pill: 'All Regions · 243 centres'.
+- Evidence (production, authenticated admin): dropdown rows All Regions 243 / Ashanti Region 133 / Bono Region 52 / Central Region 40 / Bono East Region 13 / Western Region 3 / Oti Region 2; selecting Bono Region panned to Sunyani cluster and scoped day pill to '0 of 0 arrived'; All Regions restored country view; search '/' focus test focused:true, placeholderClipped:false (scrollWidth==clientWidth), typed query showed Clear button and cleared to ''. Screenshots: region-switcher-open2.png, region-bono-selected.png, region-all-reset.png, search-fixed.png.
+- Gates: tsc clean; npm test 94/94 (9 files, +5 region-name tests; one earlier full run flaked on parallel-load timeouts, isolated + rerun green); build green. Pushed 8b012c3 to main.
+
