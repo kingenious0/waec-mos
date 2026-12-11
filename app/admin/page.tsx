@@ -58,6 +58,8 @@ import type {
   FleetException,
   ArrivalsSummary,
 } from '@/components/admin/FleetMap'
+import { officerArrivalConfirmed } from '@/components/admin/FleetMap'
+import { formatRegionLabel, regionBaseName, regionKey } from '@/lib/region-name'
 import { AdminSidebar } from '@/components/admin/sidebar/AdminSidebar'
 import { AdminTopNav } from '@/components/admin/header/AdminTopNav'
 import { OfficerTelematicsDrawer } from '@/components/admin/inspector/OfficerTelematicsDrawer'
@@ -269,6 +271,8 @@ export default function AdminPage() {
   const [mapStatusFilter, setMapStatusFilter] = useState<'all' | 'onsite' | 'enroute' | 'sos'>(
     'all',
   )
+  // Map region switcher: 'ALL' (nationwide) or a region base name ("Ashanti").
+  const [selectedMapRegion, setSelectedMapRegion] = useState<string>('ALL')
   const [sheetSnap, setSheetSnap] = useState<'peek' | 'half' | 'full'>('peek')
   const [feedback, setFeedback] = useState('')
   const [feedbackAction, setFeedbackAction] = useState<FieldGroupsToast['action'] | null>(null)
@@ -1166,18 +1170,105 @@ export default function AdminPage() {
     }
   }
 
+  // --- Map region switcher -------------------------------------------------
+  // Regional coordinators/supervisors are locked to their own region; national
+  // admins (ADMIN / SUPER_ADMIN) can switch between all regions.
+  const regionLocked = ['REGIONAL_COORD', 'SUPERVISOR'].includes(
+    String(session?.role || '').toUpperCase(),
+  )
+  const effectiveMapRegion = regionLocked
+    ? regionBaseName(session?.region) || 'ALL'
+    : selectedMapRegion
+  const effectiveRegionKey = effectiveMapRegion === 'ALL' ? '' : regionKey(effectiveMapRegion)
+
+  // Every region present in the loaded centres, with its centre count.
+  const mapRegionOptions = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>()
+    for (const c of examCenters) {
+      const base = regionBaseName(c.regionName)
+      if (!base) continue
+      const key = base.toLowerCase()
+      const current = counts.get(key)
+      if (current) current.count++
+      else counts.set(key, { label: formatRegionLabel(base), count: 1 })
+    }
+    return [...counts.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+    )
+  }, [examCenters])
+
+  // Centres shown on the map follow the switcher.
+  const mapCenters = useMemo(
+    () =>
+      effectiveRegionKey
+        ? examCenters.filter((c) => regionKey(c.regionName) === effectiveRegionKey)
+        : examCenters,
+    [examCenters, effectiveRegionKey],
+  )
+
+  // An officer's region comes from the centre they serve (by code, else name).
+  const centreByCode = useMemo(() => {
+    const map = new Map<string, ExamCenter>()
+    for (const c of examCenters) if (c.code) map.set(c.code, c)
+    return map
+  }, [examCenters])
+  const centreByName = useMemo(() => {
+    const map = new Map<string, ExamCenter>()
+    for (const c of examCenters) if (c.name) map.set(c.name.trim().toLowerCase(), c)
+    return map
+  }, [examCenters])
+  const officerRegionKey = useCallback(
+    (off: FleetOfficer): string => {
+      const centre =
+        (off.centerCode ? centreByCode.get(off.centerCode) : undefined) ||
+        centreByName.get((off.assignedCenter || '').trim().toLowerCase()) ||
+        (off.plannedSchool
+          ? centreByName.get(off.plannedSchool.trim().toLowerCase())
+          : undefined)
+      return centre ? regionKey(centre.regionName) : ''
+    },
+    [centreByCode, centreByName],
+  )
+
+  // Arrivals totals for the map pill: server whole-fleet numbers normally,
+  // recomputed for the selected region when the switcher narrows the map.
+  const mapSummary: ArrivalsSummary | null = useMemo(() => {
+    if (!effectiveRegionKey) return fleetSummary
+    const list = fleetOfficers.filter((o) => officerRegionKey(o) === effectiveRegionKey)
+    return {
+      assigned: list.length,
+      arrived: list.filter((o) => Boolean(o.todayArrival)).length,
+      confirmed: list.filter((o) => Boolean(o.todayArrival) && officerArrivalConfirmed(o))
+        .length,
+      unconfirmed: list.filter(
+        (o) => Boolean(o.todayArrival) && !officerArrivalConfirmed(o),
+      ).length,
+      enRoute: list.filter((o) => !isOfficerAtCentre(o) && o.status !== 'SOS').length,
+    }
+  }, [effectiveRegionKey, fleetOfficers, fleetSummary, officerRegionKey])
+
+  // Exception lines follow the same region scope as the map.
+  const mapExceptions = useMemo(() => {
+    if (!effectiveRegionKey) return fleetExceptions
+    const regionByOfficer = new Map(fleetOfficers.map((o) => [o.id, officerRegionKey(o)]))
+    return fleetExceptions.filter((ex) => regionByOfficer.get(ex.officerId) === effectiveRegionKey)
+  }, [effectiveRegionKey, fleetExceptions, fleetOfficers, officerRegionKey])
+
   // Filters
   const filteredFleetOfficers = useMemo(() => {
+    const inRegion = effectiveRegionKey
+      ? fleetOfficers.filter((o) => officerRegionKey(o) === effectiveRegionKey)
+      : fleetOfficers
     const query = rosterSearch.toLowerCase()
-    if (!query) return fleetOfficers
-    return fleetOfficers.filter(
+    if (!query) return inRegion
+    return inRegion.filter(
       (off) =>
         off.name.toLowerCase().includes(query) ||
         off.assignedCenter.toLowerCase().includes(query) ||
         off.group.toLowerCase().includes(query) ||
         off.staffId.toLowerCase().includes(query),
     )
-  }, [fleetOfficers, rosterSearch])
+  }, [fleetOfficers, rosterSearch, effectiveRegionKey, officerRegionKey])
 
   const mapSosOfficer = useMemo(
     () => fleetOfficers.find((o) => o.status === 'SOS' && o.sosIncidentId) ?? null,
@@ -1914,17 +2005,22 @@ export default function AdminPage() {
               <div className="flex-1 h-full w-full relative min-w-0 rounded-none lg:rounded-2xl border-0 lg:border border-[#22263C] overflow-hidden bg-[#090A0F] shadow-2xl">
                 <FleetMap
                   officers={filteredFleetOfficers}
-                  centers={examCenters}
+                  centers={mapCenters}
                   selectedOfficer={selectedOfficer}
                   onSelectOfficer={(off) => setSelectedOfficer(off)}
                   onCallOfficer={handleCallOfficer}
                   onNavigate={handleNavigate}
                   focusTarget={focusTarget}
-                  activeSectorName={`${session?.region || 'Ashanti'} Regional Hub`}
+                  regionOptions={mapRegionOptions}
+                  selectedRegion={effectiveMapRegion}
+                  onRegionChange={(region) => {
+                    if (!regionLocked) setSelectedMapRegion(region)
+                  }}
+                  regionLocked={regionLocked}
                   statusFilter={mapStatusFilter}
                   onStatusFilterChange={setMapStatusFilter}
-                  summary={fleetSummary}
-                  exceptions={fleetExceptions}
+                  summary={mapSummary}
+                  exceptions={mapExceptions}
                 />
 
                 {/* Unresolved SOS banner — mobile only, above the map */}

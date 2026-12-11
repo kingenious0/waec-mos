@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useState } from 'react'
-import { Menu, Bell, Search, User, Volume2, VolumeX } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Menu, Bell, Search, User, Volume2, VolumeX, X } from 'lucide-react'
 import type { SessionData } from '@/lib/auth/session'
 import {
   NotificationsPopover,
@@ -48,6 +48,31 @@ export function AdminTopNav({
   onToggleSosAlarm,
 }: AdminTopNavProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // The "/" badge promises a shortcut — make it real: pressing "/" anywhere
+  // outside a text field jumps straight into search. Typing "/" in a field
+  // (or with Ctrl/Cmd held) is left alone.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+      e.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const displayName = session?.name || 'Regional Command'
   const initials =
@@ -123,18 +148,36 @@ export function AdminTopNav({
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="relative w-64">
-            <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative w-64 xl:w-80 min-w-0">
+            <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
+              ref={searchRef}
               type="text"
+              aria-label="Search officers, centres and incidents"
               placeholder="Search officers, centres, incidents"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full bg-[#111420] border border-border/80 rounded-lg pl-8.5 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:border-brand/50 transition-colors"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.currentTarget.blur()
+                }
+              }}
+              className="w-full bg-[#111420] border border-border/80 rounded-lg pl-8.5 pr-11 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:border-brand/50 transition-colors"
             />
-            <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs font-sans text-muted-foreground bg-muted/40 rounded border border-border/40 pointer-events-none">
-              /
-            </kbd>
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : (
+              <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs font-sans text-muted-foreground bg-muted/40 rounded border border-border/40 pointer-events-none">
+                /
+              </kbd>
+            )}
           </div>
 
           {/* SOS alarm arm/silence — chrome control, never over the map. */}

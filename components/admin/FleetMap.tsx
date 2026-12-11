@@ -11,9 +11,11 @@ import {
   Map as MapIcon,
   Satellite,
   Check,
+  ChevronDown,
 } from 'lucide-react'
 import { formatRelativeTime, formatTooltipTime } from '@/lib/relative-time'
 import { isOfficerAtCentre, effectiveRadius } from '@/lib/presence'
+import { formatRegionLabel, regionBaseName } from '@/lib/region-name'
 
 export interface OfficerCheckpoint {
   id: string
@@ -248,7 +250,18 @@ interface FleetMapProps {
   onCallOfficer: (phone: string) => void
   onNavigate: (lat: number, lng: number) => void
   focusTarget: { lat: number; lng: number; zoom?: number } | null
-  activeSectorName?: string
+  /**
+   * Region switcher (top-left pill). `regionOptions` carry display labels
+   * ("Ashanti Region") with centre counts; `selectedRegion` is 'ALL' for the
+   * nationwide view or the region's base name ("Ashanti"). The parent owns
+   * filtering — centres/officers passed in are already scoped, and this map
+   * pans/zooms to the selected region. `regionLocked` hides the chevron and
+   * disables switching (regional supervisors stay on their own region).
+   */
+  regionOptions?: { label: string; count: number }[]
+  selectedRegion?: string
+  onRegionChange?: (region: string) => void
+  regionLocked?: boolean
   statusFilter?: 'all' | 'onsite' | 'enroute' | 'sos'
   onStatusFilterChange?: (filter: 'all' | 'onsite' | 'enroute' | 'sos') => void
   /** Whole-fleet arrivals totals for today (never filtered by the map chips). */
@@ -263,7 +276,10 @@ export default function FleetMap({
   selectedOfficer,
   onSelectOfficer,
   focusTarget,
-  activeSectorName = 'Ashanti Regional Zone',
+  regionOptions = [],
+  selectedRegion = 'ALL',
+  onRegionChange,
+  regionLocked = false,
   statusFilter = 'all',
   onStatusFilterChange,
   summary = null,
@@ -278,6 +294,7 @@ export default function FleetMap({
   const [mapLoaded, setMapLoaded] = useState(false)
   const [mapMode, setMapMode] = useState<'map' | 'satellite'>('map')
   const [legendOpen, setLegendOpen] = useState(false)
+  const [regionMenuOpen, setRegionMenuOpen] = useState(false)
   const [dayPanelOpen, setDayPanelOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
@@ -589,6 +606,53 @@ export default function FleetMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centers, mapLoaded])
 
+  // Region-switcher framing: a specific region fits its (already filtered)
+  // centre pins; 'ALL' zooms out to the whole of Ghana. The first run is
+  // skipped — the initial-fit effect above already framed the default view.
+  const GHANA_BOUNDS: [[number, number], [number, number]] = [
+    [4.6, -3.4],
+    [11.0, 1.3],
+  ]
+  const frameRegionView = async (region: string) => {
+    const map = mapInstanceRef.current
+    if (!map) return
+    const L = (await import('leaflet')).default
+    if (!mapInstanceRef.current) return
+
+    if (region === 'ALL') {
+      map.fitBounds(L.latLngBounds(GHANA_BOUNDS), {
+        padding: [40, 40],
+        animate: true,
+      })
+      return
+    }
+
+    const valid = getValidCenters()
+    if (valid.length === 1) {
+      map.flyTo([valid[0].lat, valid[0].lng], 14, { duration: 1.1 })
+      return
+    }
+    if (valid.length === 0) return
+    map.fitBounds(L.latLngBounds(valid.map((c) => [c.lat, c.lng])), {
+      padding: [60, 60],
+      maxZoom: 12,
+      animate: true,
+    })
+  }
+
+  const prevRegionRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!mapInstanceRef.current || !mapLoaded) return
+    if (prevRegionRef.current === null) {
+      prevRegionRef.current = selectedRegion
+      return
+    }
+    if (prevRegionRef.current === selectedRegion) return
+    prevRegionRef.current = selectedRegion
+    void frameRegionView(selectedRegion)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRegion, mapLoaded])
+
   // Track how many centers are inside the current viewport so we can offer a
   // "Show all" chip when some are parked outside the tight default view.
   const [viewStats, setViewStats] = useState({ visible: 0, total: 0 })
@@ -872,6 +936,21 @@ export default function FleetMap({
     daySummary.assigned > 0 ? Math.round((daySummary.arrived / daySummary.assigned) * 100) : 0
   const hasActiveSos = officers.some((o) => o.status === 'SOS')
 
+  // Region-switcher labels: clean names only ("Ashanti Region", never
+  // "Ashanti Region Regional Hub"), with the centre count beside the name.
+  const regionTotalCount = regionOptions.reduce((sum, o) => sum + o.count, 0)
+  const selectedRegionLabel =
+    selectedRegion === 'ALL' ? 'All Regions' : formatRegionLabel(selectedRegion)
+  const selectedRegionCount =
+    selectedRegion === 'ALL'
+      ? regionTotalCount
+      : (regionOptions.find((o) => o.label === selectedRegionLabel)?.count ?? 0)
+  const centreWord = (n: number) => (n === 1 ? 'centre' : 'centres')
+  const pickRegion = (region: string) => {
+    setRegionMenuOpen(false)
+    onRegionChange?.(region)
+  }
+
   const dayPill = (
     <button
       type="button"
@@ -1010,11 +1089,114 @@ export default function FleetMap({
         </div>
       )}
 
-      {/* Top-Left Floating Zone Status Pill — desktop only */}
-      <div className="hidden lg:block absolute top-3.5 left-3.5 sm:top-4 sm:left-4 z-10 pointer-events-auto">
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0C0F17]/90 border border-[#22263C] shadow-xl text-xs font-sans">
-          <span className="size-2 rounded-full bg-emerald-400 shrink-0 " />
-          <span className="font-semibold text-white tracking-tight">{activeSectorName}</span>
+      {/* Top-Left Region Switcher Pill — desktop only. Locked (no chevron)
+          for regional staff tied to one region; a dropdown for national HQ. */}
+      <div
+        className="hidden lg:block absolute top-3.5 left-3.5 sm:top-4 sm:left-4 z-30 pointer-events-auto"
+        data-region-switcher
+      >
+        {regionMenuOpen && (
+          <button
+            type="button"
+            aria-label="Close region menu"
+            className="fixed inset-0 z-10 cursor-default"
+            onClick={() => setRegionMenuOpen(false)}
+          />
+        )}
+        <div className="relative z-20">
+          {regionLocked ? (
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0C0F17]/90 border border-[#22263C] shadow-xl text-xs font-sans">
+              <span className="size-2 rounded-full bg-emerald-400 shrink-0" />
+              <span className="font-semibold text-white tracking-tight whitespace-nowrap">
+                {selectedRegionLabel}
+              </span>
+              <span className="font-medium text-slate-400 tabular-nums whitespace-nowrap">
+                {selectedRegionCount} {centreWord(selectedRegionCount)}
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRegionMenuOpen((v) => !v)}
+              aria-haspopup="listbox"
+              aria-expanded={regionMenuOpen}
+              aria-label={`Region: ${selectedRegionLabel}. Change region`}
+              className="flex items-center gap-2 pl-3.5 pr-2.5 py-1.5 rounded-full bg-[#0C0F17]/90 border border-[#22263C] shadow-xl text-xs font-sans hover:border-slate-500/60 transition cursor-pointer"
+            >
+              <span className="size-2 rounded-full bg-emerald-400 shrink-0" />
+              <span className="font-semibold text-white tracking-tight whitespace-nowrap">
+                {selectedRegionLabel}
+              </span>
+              <span className="font-medium text-slate-400 tabular-nums whitespace-nowrap">
+                {selectedRegionCount} {centreWord(selectedRegionCount)}
+              </span>
+              <ChevronDown
+                className={`size-3.5 shrink-0 text-slate-400 transition-transform ${regionMenuOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          )}
+
+          {regionMenuOpen && !regionLocked && (
+            <div
+              role="listbox"
+              aria-label="Choose a region"
+              className="absolute top-full left-0 mt-2 w-64 max-h-[min(60vh,420px)] overflow-y-auto rounded-xl bg-[#0C0F17]/97 border border-[#22263C] shadow-2xl py-1.5 animate-in fade-in slide-in-from-top-1"
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={selectedRegion === 'ALL'}
+                onClick={() => pickRegion('ALL')}
+                className={`w-full flex items-center gap-2 px-3.5 py-2 text-xs transition cursor-pointer ${
+                  selectedRegion === 'ALL'
+                    ? 'bg-[#1E2B7B]/40 text-white'
+                    : 'text-slate-200 hover:bg-white/5'
+                }`}
+              >
+                <span className="flex-1 text-left font-semibold">All Regions</span>
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {regionTotalCount} {centreWord(regionTotalCount)}
+                </span>
+                {selectedRegion === 'ALL' ? (
+                  <Check className="size-3.5 shrink-0 text-emerald-400" />
+                ) : (
+                  <span className="size-3.5 shrink-0" />
+                )}
+              </button>
+              <div className="my-1 border-t border-[#22263C]" />
+              {regionOptions.length === 0 ? (
+                <p className="px-3.5 py-2 text-xs text-slate-500">No centres loaded yet.</p>
+              ) : (
+                regionOptions.map((option) => {
+                  const isSelected = formatRegionLabel(selectedRegion) === option.label
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => pickRegion(regionBaseName(option.label))}
+                      className={`w-full flex items-center gap-2 px-3.5 py-2 text-xs transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#1E2B7B]/40 text-white'
+                          : 'text-slate-200 hover:bg-white/5'
+                      }`}
+                    >
+                      <span className="flex-1 text-left font-semibold">{option.label}</span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {option.count} {centreWord(option.count)}
+                      </span>
+                      {isSelected ? (
+                        <Check className="size-3.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <span className="size-3.5 shrink-0" />
+                      )}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          )}
         </div>
       </div>
 

@@ -128,7 +128,7 @@ Desktop console (≥1280px) is a 3-zone grid, full viewport height, no page scro
 
 ### Header (56px)
 
-Left: logo mark (yellow) + "MOS Command" (`text-sm font-semibold`) + muted region name "Ashanti Regional Hub". Centre: only when active, a single SOS alert pill. Right: gateway status (dot + "Online"), user menu (avatar + name + role in a dropdown, with Sign out inside it).
+Left: logo mark (yellow) + "MOS Command" (`text-sm font-semibold`) + muted region name "Ashanti Region". Centre: only when active, a single SOS alert pill. Right: gateway status (dot + "Online"), user menu (avatar + name + role in a dropdown, with Sign out inside it). Map region pill (top-left, desktop): clean region label + centre count with a `ChevronDown` — an interactive switcher ("All Regions" nationwide, or one region); locked without a chevron for regional staff.
 Remove: version badge from the header (move to the footer or settings), the separate "Sign Out" button.
 
 ### Sidebar
