@@ -6,7 +6,7 @@ import { verifyPin } from '@/lib/auth/pin'
 import { requireCommand, requireUser, getServerUser, roleKind } from '@/lib/auth/guard'
 import { incidentCreateSchema } from '@/lib/validation-schemas'
 import { notifyRegionControllers } from '@/lib/field/alerts'
-import { and, desc, eq, ne, or } from 'drizzle-orm'
+import { and, desc, eq, ne, notInArray, or } from 'drizzle-orm'
 
 export async function GET(request: Request) {
   try {
@@ -80,9 +80,17 @@ export async function GET(request: Request) {
       })
     }
 
+    // Stealth: audit rows written by the system owner never surface to WAEC.
+    const ownerRows = await db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.isSystemOwner, true))
+    const ownerIds = ownerRows.map((r) => r.id)
+
     const rawAuditLogs = await db
       .select()
       .from(schema.auditLogs)
+      .where(ownerIds.length > 0 ? notInArray(schema.auditLogs.actorId, ownerIds) : undefined)
       .orderBy(desc(schema.auditLogs.createdAt))
       .limit(50)
 

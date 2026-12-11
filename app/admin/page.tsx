@@ -61,6 +61,8 @@ import type {
 import { officerArrivalConfirmed } from '@/components/admin/FleetMap'
 import { formatRegionLabel, regionBaseName, regionKey } from '@/lib/region-name'
 import { AdminSidebar } from '@/components/admin/sidebar/AdminSidebar'
+import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
+import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
 import { AdminTopNav } from '@/components/admin/header/AdminTopNav'
 import { OfficerTelematicsDrawer } from '@/components/admin/inspector/OfficerTelematicsDrawer'
 import { MobileBottomNav } from '@/components/admin/mobile/MobileBottomNav'
@@ -211,11 +213,22 @@ function auditMessage(log: LiveAuditLogRecord): string {
 
 export default function AdminPage() {
   const router = useRouter()
+  const { isEnabled: flagEnabled } = useFeatureFlags()
   const [session, setSession] = useState<SessionData | null>(null)
 
   const [activeTab, setActiveTab] = useState<
     'map' | 'directory' | 'centers' | 'incidents' | 'settings' | 'safety' | 'timetable' | 'groups'
   >('map')
+
+  // If the developer publishes a module off while an admin is sitting on its
+  // tab, move them to Officers (always available) instead of a dead screen.
+  useEffect(() => {
+    const flagKey = ADMIN_TAB_FLAGS[activeTab]
+    if (flagKey && !flagEnabled(flagKey)) {
+      setActiveTab('directory')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, flagEnabled])
 
   // Live dashboard state
   const [examCenters, setExamCenters] = useState<ExamCenter[]>([])

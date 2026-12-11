@@ -3,7 +3,7 @@ import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { DEFAULT_SYSTEM_SETTINGS } from '@/lib/settings-utils'
 import { requireCommand } from '@/lib/auth/guard'
-import { desc, eq, ne, and } from 'drizzle-orm'
+import { desc, eq, ne, and, notInArray } from 'drizzle-orm'
 
 export interface LiveNotificationItem {
   id: string
@@ -101,10 +101,17 @@ export async function GET(request: Request) {
       })
     }
 
-    // 2. Fetch recent operational audit logs
+    // 2. Fetch recent operational audit logs (owner rows stay invisible)
+    const ownerRows = await db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.isSystemOwner, true))
+    const ownerIds = ownerRows.map((r) => r.id)
+
     const recentLogs = await db
       .select()
       .from(schema.auditLogs)
+      .where(ownerIds.length > 0 ? notInArray(schema.auditLogs.actorId, ownerIds) : undefined)
       .orderBy(desc(schema.auditLogs.createdAt))
       .limit(25)
 

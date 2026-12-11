@@ -21,6 +21,8 @@ export interface SessionData {
   photo?: string
   bio?: string
   mustChangePassword: boolean
+  /** Stealth developer account — routes to /sys-console, hidden from WAEC UI. */
+  isSystemOwner?: boolean
 }
 
 const LEGACY_KEY = 'waec_mos_session'

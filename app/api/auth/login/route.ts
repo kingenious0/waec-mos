@@ -18,6 +18,7 @@ import {
 import { getLockdownState } from '@/lib/auth/lockdown'
 import { createSession, setSessionCookie } from '@/lib/auth/server-session'
 import { resolveOfficerCentre, loadCentresById } from '@/lib/field/officer-centre'
+import { recordTelemetry } from '@/lib/telemetry-server'
 import { desc, eq } from 'drizzle-orm'
 
 const GENERIC_ERROR = 'Phone number or PIN is not right.'
@@ -99,6 +100,13 @@ export async function POST(request: NextRequest) {
       if (!matched) {
         dummyVerify(cleanPin)
         await recordLoginFailure(undefined, ip, digits)
+        void recordTelemetry({
+          eventType: 'auth_event',
+          route: '/login',
+          message: 'Failed officer sign-in (unknown number)',
+          userRole: 'FIELD_OFFICER',
+          metadata: { ip },
+        })
         return NextResponse.json({ error: GENERIC_ERROR }, { status: 401 })
       }
 
@@ -108,6 +116,14 @@ export async function POST(request: NextRequest) {
 
       if (matched.status !== 'ACTIVE' || !verifyPin(cleanPin, matched.pin)) {
         await recordLoginFailure(matched.id, ip, digits)
+        void recordTelemetry({
+          eventType: 'auth_event',
+          route: '/login',
+          message: 'Failed officer sign-in (wrong PIN or inactive account)',
+          userId: matched.id,
+          userRole: 'FIELD_OFFICER',
+          metadata: { ip },
+        })
         return NextResponse.json({ error: GENERIC_ERROR }, { status: 401 })
       }
 
@@ -217,6 +233,13 @@ export async function POST(request: NextRequest) {
     if (identifier && password) {
       const result = await verifyAdminCredentials(identifier, password)
       if (!result.ok) {
+        void recordTelemetry({
+          eventType: 'auth_event',
+          route: '/login',
+          message: 'Failed admin sign-in',
+          userRole: 'ADMIN',
+          metadata: { ip },
+        })
         return NextResponse.json({ error: result.error }, { status: result.status })
       }
       const dbUser = result.user

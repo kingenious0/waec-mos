@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
       image: schema.user.image,
       bio: schema.user.bio,
       mustChangePassword: schema.user.mustChangePassword,
+      isSystemOwner: schema.user.isSystemOwner,
       regionName: schema.regions.name,
       centerName: schema.examinationCenters.centerName,
       centerCode: schema.examinationCenters.centerCode,
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest) {
       photo: u.image || '',
       bio: u.bio || '',
       mustChangePassword: Boolean(u.mustChangePassword),
+      isSystemOwner: Boolean(u.isSystemOwner),
     },
   })
 }

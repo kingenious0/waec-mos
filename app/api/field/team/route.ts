@@ -56,8 +56,16 @@ export async function GET(request: Request) {
       .from(schema.user)
       .where(
         groupName
-          ? and(eq(schema.user.role, 'FIELD_OFFICER'), eq(schema.user.groupName, groupName))
-          : and(eq(schema.user.role, 'FIELD_OFFICER'), eq(schema.user.id, caller.id))
+          ? and(
+              eq(schema.user.role, 'FIELD_OFFICER'),
+              eq(schema.user.groupName, groupName),
+              eq(schema.user.isSystemOwner, false),
+            )
+          : and(
+              eq(schema.user.role, 'FIELD_OFFICER'),
+              eq(schema.user.id, caller.id),
+              eq(schema.user.isSystemOwner, false),
+            )
       )
       .orderBy(schema.user.name)
 

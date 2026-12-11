@@ -69,7 +69,13 @@ export async function GET(request: Request) {
       .from(schema.user)
       .leftJoin(schema.assignments, eq(schema.user.id, schema.assignments.officerId))
       .leftJoin(schema.examinationCenters, eq(schema.assignments.centerId, schema.examinationCenters.id))
-      .where(eq(schema.user.role, 'FIELD_OFFICER'))
+      // Stealth: the system owner never appears on the live map or fleet lists.
+      .where(
+        and(
+          eq(schema.user.role, 'FIELD_OFFICER'),
+          eq(schema.user.isSystemOwner, false),
+        ),
+      )
       .orderBy(desc(schema.assignments.updatedAt))
 
     // Fetch open SOS/Critical incidents so map & drawer show real incident details

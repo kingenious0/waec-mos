@@ -10,6 +10,8 @@ import {
   CalendarDays,
   UsersRound,
 } from 'lucide-react'
+import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
+import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
 
 interface MobileBottomNavProps {
   activeTab:
@@ -41,6 +43,7 @@ interface MobileBottomNavProps {
  * Includes the iOS safe-area inset.
  */
 export function MobileBottomNav({ activeTab, onSelectTab, sosCount }: MobileBottomNavProps) {
+  const { isEnabled } = useFeatureFlags()
   const tabs = [
     {
       id: 'map' as const,
@@ -85,7 +88,12 @@ export function MobileBottomNav({ activeTab, onSelectTab, sosCount }: MobileBott
       aria-label="Admin sections"
       className="lg:hidden shrink-0 z-30 border-t border-[#22263C] bg-[#0B0D14] flex overflow-x-auto select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {tabs.map((tab) => {
+      {tabs
+        .filter((tab) => {
+          const flagKey = ADMIN_TAB_FLAGS[tab.id]
+          return !flagKey || isEnabled(flagKey)
+        })
+        .map((tab) => {
         const Icon = tab.icon
         const isActive = activeTab === tab.id
 

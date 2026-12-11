@@ -9,7 +9,7 @@ import type { NextRequest } from 'next/server'
  *  2. Block cross-origin state-changing API requests (CSRF).
  *     Same-origin POSTs carry matching Host and Origin/Referer.
  */
-const PROTECTED = ['/admin', '/field', '/profile', '/choose-pin']
+const PROTECTED = ['/admin', '/field', '/profile', '/choose-pin', '/sys-console']
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 export function middleware(request: NextRequest) {
@@ -60,5 +60,12 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/field/:path*', '/profile/:path*', '/choose-pin/:path*', '/api/:path*'],
+  matcher: [
+    '/admin/:path*',
+    '/field/:path*',
+    '/profile/:path*',
+    '/choose-pin/:path*',
+    '/sys-console/:path*',
+    '/api/:path*',
+  ],
 }

@@ -13,6 +13,8 @@ import {
   CalendarDays,
   UsersRound,
 } from 'lucide-react'
+import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
+import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
 
 interface AdminSidebarProps {
   activeTab:
@@ -62,6 +64,8 @@ export function AdminSidebar({
       .join('')
       .slice(0, 2)
       .toUpperCase() || 'HQ'
+
+  const { isEnabled } = useFeatureFlags()
 
   const navItems = [
     {
@@ -150,7 +154,12 @@ export function AdminSidebar({
         )}
 
         <nav className="space-y-1">
-          {navItems.map((item) => {
+          {navItems
+            .filter((item) => {
+              const flagKey = ADMIN_TAB_FLAGS[item.id]
+              return !flagKey || isEnabled(flagKey)
+            })
+            .map((item) => {
             const Icon = item.icon
             const isActive = activeTab === item.id
 

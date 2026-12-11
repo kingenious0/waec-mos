@@ -23,6 +23,8 @@ export interface GuardUser {
   regionId: string | null
   regionName: string | null
   status: string
+  /** Stealth developer account — permanent root authority, hidden from WAEC UI. */
+  isSystemOwner: boolean
 }
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
@@ -47,12 +49,15 @@ async function loadUser(userId: string): Promise<GuardUser | null> {
       status: schema.user.status,
       regionId: schema.user.regionId,
       regionName: schema.regions.name,
+      isSystemOwner: schema.user.isSystemOwner,
     })
     .from(schema.user)
     .leftJoin(schema.regions, eq(schema.user.regionId, schema.regions.id))
     .where(eq(schema.user.id, userId))
     .limit(1)
-  return rows[0] ? (rows[0] as GuardUser) : null
+  if (!rows[0]) return null
+  const row = rows[0] as GuardUser
+  return { ...row, isSystemOwner: Boolean(row.isSystemOwner) }
 }
 
 /** Returns the signed-in user or null. */
@@ -112,4 +117,22 @@ export async function requireOfficer(request: NextRequest | Request): Promise<Gu
 
 export function roleKind(role: string): GuardRole {
   return classify(role) ?? 'officer'
+}
+
+/** System owner only — the stealth developer console and its APIs. */
+export async function requireSystemOwner(request: NextRequest | Request): Promise<GuardResult> {
+  const user = await getServerUser(request)
+  if (!user) {
+    return { error: NextResponse.json({ error: 'Please sign in again.' }, { status: 401 }) }
+  }
+  if (!user.isSystemOwner) {
+    return { error: NextResponse.json({ error: 'Not found.' }, { status: 404 }) }
+  }
+  return { user }
+}
+
+/** True when the signed-in user is the stealth system owner. */
+export async function isSystemOwnerRequest(request: NextRequest | Request): Promise<boolean> {
+  const user = await getServerUser(request as NextRequest)
+  return Boolean(user?.isSystemOwner)
 }

@@ -86,7 +86,13 @@ export async function GET(request: Request) {
         })
         .from(schema.user)
         .leftJoin(schema.regions, eq(schema.regions.id, schema.user.regionId))
-        .where(eq(schema.user.role, 'FIELD_OFFICER'))
+        // Stealth: the system owner is never an assignable officer.
+        .where(
+          and(
+            eq(schema.user.role, 'FIELD_OFFICER'),
+            eq(schema.user.isSystemOwner, false),
+          ),
+        )
         .orderBy(asc(schema.user.name)),
 
       db

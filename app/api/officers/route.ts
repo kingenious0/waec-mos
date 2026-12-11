@@ -8,7 +8,7 @@ import { validatePin } from '@/lib/auth/pin-policy'
 import { requireCommand, requireAdmin } from '@/lib/auth/guard'
 import { officerCreateSchema } from '@/lib/validation-schemas'
 import { resolveOfficerCentreMap, loadCentresById } from '@/lib/field/officer-centre'
-import { desc, eq, or } from 'drizzle-orm'
+import { and, desc, eq, or } from 'drizzle-orm'
 
 export async function GET(request: Request) {
   try {
@@ -45,7 +45,13 @@ export async function GET(request: Request) {
         .leftJoin(schema.regions, eq(schema.user.regionId, schema.regions.id))
         .leftJoin(schema.assignments, eq(schema.user.id, schema.assignments.officerId))
         .leftJoin(schema.examinationCenters, eq(schema.assignments.centerId, schema.examinationCenters.id))
-        .where(eq(schema.user.role, 'FIELD_OFFICER'))
+        // Stealth: never list the system-owner account in the WAEC directory.
+        .where(
+          and(
+            eq(schema.user.role, 'FIELD_OFFICER'),
+            eq(schema.user.isSystemOwner, false),
+          ),
+        )
         .orderBy(desc(schema.assignments.updatedAt))
 
       // Centre truth: today's group/officer school plan first, then the officer's
@@ -252,7 +258,12 @@ export async function POST(request: Request) {
   }
 }
 
-async function updateOfficerRecord(body: any, actorId: string, actorName: string) {
+async function updateOfficerRecord(
+  body: any,
+  actorId: string,
+  actorName: string,
+  actorIsOwner = false,
+) {
   const {
     id,
     action,
@@ -312,7 +323,12 @@ async function updateOfficerRecord(body: any, actorId: string, actorName: string
 
   if (isLiveDatabase && db) {
     const existingRows = await db
-      .select({ id: schema.user.id, name: schema.user.name, status: schema.user.status })
+      .select({
+        id: schema.user.id,
+        name: schema.user.name,
+        status: schema.user.status,
+        isSystemOwner: schema.user.isSystemOwner,
+      })
       .from(schema.user)
       .where(eq(schema.user.id, id))
       .limit(1)
@@ -322,6 +338,12 @@ async function updateOfficerRecord(body: any, actorId: string, actorName: string
     }
 
     const existing = existingRows[0]
+
+    // Anti-lockout (app layer; DB trigger is the backstop): the protected
+    // system account can never be edited by a regular WAEC admin.
+    if (existing.isSystemOwner && !actorIsOwner) {
+      return { error: 'Operation denied: Protected system account', status: 403 }
+    }
 
     if (Object.keys(userUpdates).length > 1) {
       await db.update(schema.user).set(userUpdates).where(eq(schema.user.id, id))
@@ -355,18 +377,20 @@ async function updateOfficerRecord(body: any, actorId: string, actorName: string
       auditMessage = `Reset login PIN for ${targetName}`
     }
 
-    await recordAuditLog({
-      actorId: actorId || 'usr-admin-hq',
-      actorName: actorName || 'HQ Command',
-      actorRole: 'ADMIN',
-      action: auditAction,
-      entityType: 'users',
-      entityId: id,
-      details: {
-        message: auditMessage,
-        targetName,
-      },
-    })
+    if (!actorIsOwner) {
+      await recordAuditLog({
+        actorId: actorId || 'usr-admin-hq',
+        actorName: actorName || 'HQ Command',
+        actorRole: 'ADMIN',
+        action: auditAction,
+        entityType: 'users',
+        entityId: id,
+        details: {
+          message: auditMessage,
+          targetName,
+        },
+      })
+    }
   }
 
   const storeUpdates: Partial<UserAccount> = {}
@@ -392,7 +416,12 @@ export async function PUT(request: Request) {
     const gate = await requireAdmin(request as any)
     if (gate.error) return gate.error
     const body = await request.json()
-    const result = await updateOfficerRecord(body, gate.user.id, gate.user.name)
+    const result = await updateOfficerRecord(
+      body,
+      gate.user.id,
+      gate.user.name,
+      gate.user.isSystemOwner,
+    )
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: result.status })
     }
@@ -408,7 +437,12 @@ export async function PATCH(request: Request) {
     const gate = await requireAdmin(request as any)
     if (gate.error) return gate.error
     const body = await request.json()
-    const result = await updateOfficerRecord(body, gate.user.id, gate.user.name)
+    const result = await updateOfficerRecord(
+      body,
+      gate.user.id,
+      gate.user.name,
+      gate.user.isSystemOwner,
+    )
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: result.status })
     }
@@ -437,13 +471,26 @@ export async function DELETE(request: Request) {
 
     if (isLiveDatabase && db) {
       const existing = await db
-        .select({ id: schema.user.id, name: schema.user.name, staffId: schema.user.staffId })
+        .select({
+          id: schema.user.id,
+          name: schema.user.name,
+          staffId: schema.user.staffId,
+          isSystemOwner: schema.user.isSystemOwner,
+        })
         .from(schema.user)
         .where(eq(schema.user.id, id))
         .limit(1)
 
       if (existing.length === 0) {
         return NextResponse.json({ error: 'Officer not found in database' }, { status: 404 })
+      }
+
+      // Anti-lockout: the protected system account can never be deleted.
+      if (existing[0].isSystemOwner && !gate.user.isSystemOwner) {
+        return NextResponse.json(
+          { error: 'Operation denied: Protected system account' },
+          { status: 403 },
+        )
       }
 
       deletedName = existing[0].name
@@ -461,19 +508,21 @@ export async function DELETE(request: Request) {
       await db.delete(schema.session).where(eq(schema.session.userId, id))
       await db.delete(schema.user).where(eq(schema.user.id, id))
 
-      await recordAuditLog({
-        actorId,
-        actorName,
-        actorRole: 'ADMIN',
-        action: 'USER_DELETED',
-        entityType: 'users',
-        entityId: id,
-        details: {
-          message: `${actorName} decommissioned field officer ${deletedName} (${deletedStaffId || id})`,
-          targetName: deletedName,
-          staffId: deletedStaffId,
-        },
-      })
+      if (!gate.user.isSystemOwner) {
+        await recordAuditLog({
+          actorId,
+          actorName,
+          actorRole: 'ADMIN',
+          action: 'USER_DELETED',
+          entityType: 'users',
+          entityId: id,
+          details: {
+            message: `${actorName} decommissioned field officer ${deletedName} (${deletedStaffId || id})`,
+            targetName: deletedName,
+            staffId: deletedStaffId,
+          },
+        })
+      }
     }
 
     store.users = store.users.filter((u) => u.id !== id && u.staffId !== id)

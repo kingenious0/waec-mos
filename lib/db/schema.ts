@@ -45,6 +45,48 @@ export const user = pgTable('user', {
   lastDistanceMeters: integer('last_distance_meters'),
   lastPingAt: timestamp('last_ping_at'),
   isSosActive: boolean('is_sos_active').notNull().default(false),
+  // Stealth developer account: permanent root authority. Exactly one account
+  // (the system developer) carries this flag. Owner rows are filtered out of
+  // every WAEC-facing list and protected by the protect_system_owner trigger.
+  isSystemOwner: boolean('is_system_owner').notNull().default(false),
+})
+
+// --- Stealth Developer Control Plane ---------------------------------------
+// system_telemetry: silent client/server telemetry + error capture. INSERT is
+// open to any session (including anonymous client errors); SELECT/DELETE are
+// enforced owner-only at the API layer (lib/auth/guard.requireSystemOwner).
+export const systemTelemetry = pgTable('system_telemetry', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  eventType: text('event_type').notNull(), // page_view | api_error | client_error | auth_event | action
+  route: text('route'),
+  message: text('message'),
+  stackTrace: text('stack_trace'),
+  metadata: jsonb('metadata').notNull().default({}),
+  userId: text('user_id'),
+  userRole: text('user_role'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Remote feature flags with staged publishing: preview_enabled is the draft the
+// developer edits in /sys-console; live_enabled is what WAEC users receive.
+// publish_feature_flags() copies preview -> live atomically and bumps the version.
+export const appFeatureFlags = pgTable('app_feature_flags', {
+  key: text('key').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  category: text('category').notNull(), // admin_modules | officer_modules | security_gps | system_wide
+  previewEnabled: boolean('preview_enabled').notNull().default(true),
+  liveEnabled: boolean('live_enabled').notNull().default(true),
+  configJson: jsonb('config_json').notNull().default({}),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Single-row publish ledger (id = 1).
+export const systemConfigState = pgTable('system_config_state', {
+  id: integer('id').primaryKey(),
+  configVersion: integer('config_version').notNull().default(1),
+  lastPublishedAt: timestamp('last_published_at', { withTimezone: true }).notNull().defaultNow(),
+  publishedBy: text('published_by'),
 })
 
 export const session = pgTable('session', {

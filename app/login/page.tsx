@@ -100,9 +100,17 @@ export default function LoginPage() {
         return
       }
 
-      if (data.user?.role === 'ADMIN' || data.user?.role === 'SUPER_ADMIN') {
+      if (data.user?.isSystemOwner || data.redirectTo === '/sys-console') {
+        rememberSosAlarmChoice()
+        router.push('/sys-console')
+      } else if (data.user?.role === 'ADMIN' || data.user?.role === 'SUPER_ADMIN') {
         rememberSosAlarmChoice()
         router.push(data.user?.mustChangePassword ? '/change-password' : '/admin')
+      } else if (payload.identifier) {
+        // Admin tab with a non-admin account: no admin access, sign back out.
+        await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
+        setErrorMsg('Unauthorized: Admin access required.')
+        setLoading(false)
       } else {
         router.push(data.user?.mustChangePassword ? '/choose-pin' : '/field')
       }
@@ -134,7 +142,15 @@ export default function LoginPage() {
         return
       }
       rememberSosAlarmChoice()
-      router.push(data.user?.mustChangePassword ? '/change-password' : '/admin')
+      if (data.user?.isSystemOwner || data.redirectTo === '/sys-console') {
+        router.push('/sys-console')
+      } else if (data.user?.role === 'ADMIN' || data.user?.role === 'SUPER_ADMIN') {
+        router.push(data.user?.mustChangePassword ? '/change-password' : '/admin')
+      } else {
+        await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
+        setErrorMsg('Unauthorized: Admin access required.')
+        setLoading(false)
+      }
     } catch {
       setErrorMsg('Could not reach the portal. Check your connection and try again.')
       setLoading(false)

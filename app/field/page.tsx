@@ -19,6 +19,8 @@ import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
 import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
 import { isFeatureEnabled } from '@/lib/features'
+import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
+import { logTelemetry } from '@/lib/telemetry'
 import { UNCONFIRMED_GRACE_MS } from '@/lib/field/exceptions'
 import { impliedSpeedKmh } from '@/lib/field/geo'
 import { resolveEventMs, shouldRetryArrivalDelivery } from '@/lib/field/event-time'
@@ -110,6 +112,7 @@ const QUEUED_SOS_KEY = 'waec_mos_queued_sos'
 const QUEUED_ARRIVALS_KEY = 'waec_mos_queued_arrivals'
 
 export default function FieldPage() {
+  const { isEnabled: flagEnabled } = useFeatureFlags()
   const router = useRouter()
   const [session, setSession] = useState<SessionData | null>(null)
 
@@ -370,6 +373,12 @@ export default function FieldPage() {
       () => {
         setDeviceGpsActive(false)
         setGpsStatus('denied')
+        logTelemetry({
+          eventType: 'action',
+          route: window.location.pathname,
+          message: 'GPS permission denied',
+          metadata: { source: 'getCurrentPosition' },
+        })
         showToast('error', 'Location access blocked. Enable browser GPS permissions to check in.')
       },
       { enableHighAccuracy: true, timeout: 10000 },
@@ -1233,6 +1242,12 @@ export default function FieldPage() {
   const dispatchSosIncident = useCallback(
     async (notes?: string) => {
       if (!session?.userId) return
+      logTelemetry({
+        eventType: 'action',
+        route: window.location.pathname,
+        message: 'SOS triggered',
+        metadata: { offline: isOffline, centerName: centerVenue },
+      })
       const payload = {
         reportedBy: session.userId,
         centerCode,
@@ -1861,7 +1876,9 @@ export default function FieldPage() {
 
             {evidenceDock}
 
-            <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
+            {flagEnabled('sos_alerts') ? (
+              <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
+            ) : null}
 
             {isFeatureEnabled('FIELD_INCIDENT_REPORTING') ? (
               <ReportButton onOpenReport={() => setReportModalOpen(true)} />
@@ -1875,7 +1892,9 @@ export default function FieldPage() {
       </div>
 
       {/* Emergency trigger — always reachable in the phone thumb zone */}
-      <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="floating" />
+      {flagEnabled('sos_alerts') ? (
+        <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="floating" />
+      ) : null}
 
       {/* Emergency SOS confirmation / stand-down */}
       <EmergencySosModal
