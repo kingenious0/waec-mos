@@ -133,13 +133,21 @@ async function renderPanel(scenario: Scenario) {
   vi.stubGlobal('fetch', harness.fetchMock)
   const toasts: FieldGroupsToast[] = []
   const view = render(<FieldGroupsPanel onToast={(toast) => toasts.push(toast)} />)
-  // The first incomplete group opens itself once the database load finishes.
+  const user = userEvent.setup()
+  // Groups are compact summary cards now: open the drawer, then the schools tab.
+  const opener = await screen.findByRole(
+    'button',
+    { name: /Manage Team & Schools/ },
+    { timeout: 5000 },
+  )
+  await user.click(opener)
+  await user.click(screen.getByRole('tab', { name: /Daily School Assignment/ }))
   await screen.findByRole(
     'combobox',
     { name: /Choose one school for the whole Group 1/ },
     { timeout: 5000 },
   )
-  return { ...view, ...harness, toasts, user: userEvent.setup() }
+  return { ...view, ...harness, toasts, user }
 }
 
 beforeAll(() => {
@@ -204,7 +212,7 @@ describe('Field groups school assignment panel', () => {
       members: [OFFICERS[0]],
       assignments: [],
     })
-    const opener = screen.getByRole('button', { name: /Close|Assign schools/ })
+    const opener = screen.getByRole('button', { name: /Manage Team & Schools/ })
     await user.selectOptions(screen.getByRole('combobox', { name: 'School for Elliot Paakow' }), 'c1')
     await user.click(screen.getByRole('button', { name: 'Save school for Elliot Paakow' }))
 
@@ -260,7 +268,9 @@ describe('Field groups school assignment panel', () => {
     await waitFor(() => expect(counts.delete).toBe(1))
     expect(assignments.has('o2')).toBe(false)
 
-    await user.click(screen.getByRole('button', { name: /Assign schools/ }))
+    // Saving the last officer closed the drawer; reopen it — the row is
+    // back to unassigned after Undo.
+    await user.click(screen.getByRole('button', { name: /Manage Team & Schools/ }))
     await waitFor(() =>
       expect(inputValue(screen.getByRole('combobox', { name: 'School for Ama Serwaa' }))).toBe(''),
     )
@@ -273,7 +283,7 @@ describe('Field groups school assignment panel', () => {
     })
     const select = screen.getByRole('combobox', { name: 'School for Ama Serwaa' })
     await user.selectOptions(select, 'c2')
-    await user.click(screen.getByRole('button', { name: /Close/ }))
+    await user.click(screen.getByRole('button', { name: /Close Group 1/ }))
 
     expect(await screen.findByText('Leave without saving?')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Stay' }))
@@ -291,10 +301,60 @@ describe('Field groups school assignment panel', () => {
       expect(screen.queryByRole('combobox', { name: /Choose one school for the whole/ })).toBeNull(),
     )
 
-    const opener = screen.getByRole('button', { name: /Assign schools/ })
+    const opener = screen.getByRole('button', { name: /Manage Team & Schools/ })
     await waitFor(() => expect(document.activeElement).toBe(opener))
     await user.keyboard('{Enter}')
     expect(screen.getByRole('combobox', { name: 'School for Ama Serwaa' })).toBeTruthy()
     expect(screen.getByRole('status')).toBeTruthy()
+  })
+
+  it('keeps the grid compact: no officer or school controls until the drawer opens', async () => {
+    const harness = createFetch({
+      members: [OFFICERS[0], OFFICERS[1]],
+      assignments: [['o1', 'c1']],
+    })
+    vi.stubGlobal('fetch', harness.fetchMock)
+    const user = userEvent.setup()
+    render(<FieldGroupsPanel onToast={() => {}} />)
+
+    // Summary card: progress pill + CTA only, no expanded lists.
+    expect(await screen.findByText('1/2 assigned')).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: /Choose an officer to add/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'School for Ama Serwaa' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /Manage Team & Schools/ }))
+    expect(screen.getByRole('tab', { name: /Officers & Leader/ })).toBeTruthy()
+    expect(screen.getByText('Officers in this group')).toBeTruthy()
+  })
+
+  it('hides the 3-step guide once groups exist, behind the How groups work toggle', async () => {
+    const harness = createFetch({ members: [OFFICERS[0]], assignments: [] })
+    vi.stubGlobal('fetch', harness.fetchMock)
+    const user = userEvent.setup()
+    render(<FieldGroupsPanel onToast={() => {}} />)
+
+    await screen.findByRole('button', { name: /Manage Team & Schools/ })
+    expect(screen.queryByText('Create the group')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /How groups work/ }))
+    expect(screen.getByText('Create the group')).toBeTruthy()
+    expect(screen.getByText('Pick the schools')).toBeTruthy()
+  })
+
+  it('closes an empty group drawer immediately — nothing to finish first', async () => {
+    const harness = createFetch({ members: [], assignments: [] })
+    vi.stubGlobal('fetch', harness.fetchMock)
+    const user = userEvent.setup()
+    render(<FieldGroupsPanel onToast={() => {}} />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /Manage Team & Schools/ }),
+    )
+    expect(screen.getByText('No officers added yet. Choose one below to add them to Group 1.')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Close Group 1/ }))
+    await waitFor(() =>
+      expect(screen.queryByText('Officers in this group')).toBeNull(),
+    )
+    expect(screen.queryByText('Leave without saving?')).toBeNull()
   })
 })

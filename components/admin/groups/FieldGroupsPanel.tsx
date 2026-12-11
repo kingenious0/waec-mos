@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  ChevronDown,
   Crown,
   Loader2,
   MapPin,
@@ -27,6 +28,7 @@ import {
 import { ConfirmDialog } from '@/components/admin/modals/ConfirmDialog'
 import { OfficerSchoolRow } from '@/components/admin/groups/OfficerSchoolRow'
 import { announceDataChanged } from '@/lib/client/data-events'
+import { formatRegionLabel } from '@/lib/region-name'
 import { todayGmt } from '@/lib/field/group-assignment'
 import {
   assignmentPanelReducer,
@@ -180,13 +182,16 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   const [addByGroup, setAddByGroup] = useState<Record<string, string>>({})
   const [bulkCenterByGroup, setBulkCenterByGroup] = useState<Record<string, string>>({})
   const [panel, dispatch] = useReducer(assignmentPanelReducer, initialAssignmentPanelState)
+  // Slide-over drawer for the selected group; the tab survives close/reopen so
+  // an admin mid-task resumes where they left off.
+  const [drawerTab, setDrawerTab] = useState<'officers' | 'schools'>('officers')
+  const [showGuide, setShowGuide] = useState(false)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [focusKey, setFocusKey] = useState<string | null>(null)
 
   const latestPayload = useRef<GroupsPayload>(emptyPayload(todayGmt()))
   const openerRefs = useRef<Record<string, HTMLElement | null>>({})
-  const didAutoOpen = useRef<string | null>(null)
 
   // The card that just changed — outlined for a moment so the admin can see
   // exactly where the save landed instead of hunting for it.
@@ -255,9 +260,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   const officers = useMemo(() => data.officers || [], [data.officers])
   const centers = useMemo(() => data.centers || [], [data.centers])
 
-  const regionName = (id: string | null) =>
-    regions.find((r) => r.id === id)?.name || 'Region not set'
-
   const centersForGroup = (group: FieldGroup) =>
     centers.filter((c) => c.regionId === group.regionId)
 
@@ -322,16 +324,8 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
     return () => clearTimeout(timer)
   }, [focusKey])
 
-  // Open the first incomplete group once per day so the task starts in context.
-  useEffect(() => {
-    if (loading || didAutoOpen.current === date || panel.groupId !== null) return
-    const first = groups.find((group) =>
-      group.members.some((m) => !group.assignments.some((a) => a.officerId === m.id)),
-    )
-    if (!first) return
-    didAutoOpen.current = date
-    openPanel(first, `assign-${first.id}`)
-  }, [loading, date, groups, panel.groupId, openPanel])
+  // No auto-open: the grid stays a clean summary and the admin opens a group
+  // deliberately via its card or "Manage Team & Schools" button.
 
   const changeDate = useCallback(
     (next: string) => {
@@ -615,6 +609,55 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
     requestAnimationFrame(() => openerRefs.current[panel.openerKey || '']?.focus())
   }
 
+  /** Save every changed row in the drawer, one request at a time. */
+  const saveAllSchools = async (group: FieldGroup) => {
+    const queue = group.members.flatMap((member) => {
+      const row = panel.rows[rowKey(group.id, member.id)]
+      return row && canSaveRow(row) ? [{ member, centerId: row.chosenId }] : []
+    })
+    if (queue.length === 0) return
+
+    let saved = 0
+    for (const { member, centerId } of queue) {
+      const key = rowKey(group.id, member.id)
+      dispatch({ type: 'save-start', key })
+      const res = await postAssignment(group, member.id, centerId)
+      if (!res) {
+        dispatch({
+          type: 'save-fail',
+          key,
+          message: 'Couldn’t save. Check your connection.',
+        })
+        continue
+      }
+      dispatch({ type: 'save-ok', key, savedId: centerId })
+      saved++
+    }
+
+    if (saved > 0) {
+      const message =
+        saved === queue.length
+          ? `All ${queue.length} changed school${queue.length === 1 ? '' : 's'} saved`
+          : `Saved ${saved} of ${queue.length} schools`
+      setAnnouncement(message)
+      showToast(message)
+      flashCard(group.id)
+    }
+
+    if (saved === queue.length && saved > 0) {
+      const fresh = latestPayload.current.groups.find((g) => g.id === group.id) || group
+      const decision = panelAfterSave(
+        group.id,
+        fresh.members.map((m) => m.id),
+        fresh.assignments.map((a) => a.officerId),
+      )
+      if (decision.closePanel) {
+        dispatch({ type: 'close' })
+        requestAnimationFrame(() => openerRefs.current[panel.openerKey || '']?.focus())
+      }
+    }
+  }
+
   const confirmRemoveMember = async () => {
     if (!pendingChoice || pendingChoice.kind !== 'remove-member') return
     const { group, member } = pendingChoice
@@ -736,6 +779,30 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
     )
   }
 
+  // The group currently open in the slide-over drawer, plus its scoped data.
+  const drawerGroup = groups.find((g) => g.id === panel.groupId) || null
+  const drawerCenters = drawerGroup ? centersForGroup(drawerGroup) : []
+  const drawerAvailableOfficers = drawerGroup
+    ? officers.filter(
+        (o) =>
+          !drawerGroup.members.some((m) => m.id === o.id) &&
+          (!o.regionId || o.regionId === drawerGroup.regionId),
+      )
+    : []
+  const drawerAssignedCount = drawerGroup
+    ? drawerGroup.members.filter((m) =>
+        drawerGroup.assignments.some((a) => a.officerId === m.id),
+      ).length
+    : 0
+  const drawerDirtyCount = drawerGroup
+    ? drawerGroup.members.filter((m) => canSaveRow(panel.rows[rowKey(drawerGroup.id, m.id)])).length
+    : 0
+  const drawerRegionLabel = drawerGroup
+    ? drawerGroup.regionName ||
+      regions.find((r) => r.id === drawerGroup.regionId)?.name ||
+      null
+    : null
+
   return (
     <div className="flex-1 min-w-0 overflow-y-auto bg-[#090A0F] font-sans">
       <div className="sr-only" role="status" aria-live="polite">
@@ -751,6 +818,19 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {groups.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowGuide((v) => !v)}
+                aria-expanded={showGuide}
+                className={`${buttonClass} border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10`}
+              >
+                How groups work
+                <ChevronDown
+                  className={`size-4 transition-transform ${showGuide ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void load()}
@@ -772,6 +852,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
           </div>
         </div>
 
+        {((!loading && groups.length === 0) || showGuide) && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
             ['1', 'Create the group', 'Give it a name and choose its region.'],
@@ -792,6 +873,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
             </div>
           ))}
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#22263C] bg-[#11131F] px-3.5 py-3">
           <CalendarDays className="size-4 text-indigo-400 shrink-0" />
@@ -857,24 +939,30 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {groups.map((group) => {
-              const groupCenters = centersForGroup(group)
-              const availableOfficers = officers.filter(
-                (o) =>
-                  !group.members.some((m) => m.id === o.id) &&
-                  (!o.regionId || o.regionId === group.regionId),
-              )
               const assignedCount = group.members.filter((m) =>
                 group.assignments.some((a) => a.officerId === m.id),
               ).length
-              const isPanelOpen = panel.groupId === group.id
               const openerKey = `assign-${group.id}`
+              const rawRegionName = group.regionName || regions.find((r) => r.id === group.regionId)?.name
+              const allAssigned = group.members.length > 0 && assignedCount === group.members.length
               return (
                 <section
                   key={group.id}
                   data-group-card={group.id}
-                  className={`rounded-2xl border bg-[#11131F] p-4 space-y-4 min-w-0 motion-safe:transition-colors motion-safe:duration-500 ${
+                  onClick={(e) => {
+                    // Card click opens the drawer — except on its own controls.
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button, input, select, textarea, form, a, label',
+                      )
+                    ) {
+                      return
+                    }
+                    openPanel(group, openerKey)
+                  }}
+                  className={`rounded-2xl border bg-[#11131F] p-4 space-y-3.5 min-w-0 cursor-pointer hover:border-slate-600/70 motion-safe:transition-colors motion-safe:duration-500 ${
                     flashId === group.id
                       ? 'border-status-ok/70 ring-1 ring-status-ok/40'
                       : 'border-[#22263C]'
@@ -885,17 +973,50 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-semibold text-white truncate">{group.name}</h3>
                         <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-xs font-semibold text-indigo-200">
-                          <MapPin className="size-4" aria-hidden="true" />
-                          {group.regionName || regionName(group.regionId)}
+                          <MapPin className="size-3.5" aria-hidden="true" />
+                          {rawRegionName ? formatRegionLabel(rawRegionName) : 'Region not set'}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-400">
-                        <span className="font-semibold text-slate-200">{group.members.length}</span>{' '}
-                        {group.members.length === 1 ? 'officer' : 'officers'} · Leader:{' '}
-                        <span className="font-semibold text-slate-200">
-                          {group.leaderName || 'Not chosen'}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <UsersRound className="size-3.5 text-slate-500" aria-hidden="true" />
+                          <span className="font-semibold text-slate-200">{group.members.length}</span>
+                          {group.members.length === 1 ? 'officer' : 'officers'}
                         </span>
-                      </p>
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <Crown className="size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                          <span className="truncate">
+                            {group.leaderName ? (
+                              <>
+                                Leader:{' '}
+                                <span className="font-semibold text-slate-200">
+                                  {group.leaderName}
+                                </span>
+                              </>
+                            ) : (
+                              'Leader not chosen'
+                            )}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-2">
+                        {group.members.length === 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#22263C] bg-[#11131F] px-2 py-0.5 text-xs font-semibold text-slate-400">
+                            No officers yet
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                              allAssigned
+                                ? 'border-status-ok/30 bg-status-ok/10 text-status-ok'
+                                : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                            }`}
+                          >
+                            {allAssigned && <Check className="size-3.5" aria-hidden="true" />}
+                            {assignedCount}/{group.members.length} assigned
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
@@ -926,15 +1047,123 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
 
                   {editingId === group.id && renderGroupForm('edit', group)}
 
+                                    <Button
+                    type="button"
+                    data-panel-opener={openerKey}
+                    onClick={() => openPanel(group, openerKey)}
+                    aria-haspopup="dialog"
+                    className="w-full min-h-11 rounded-xl bg-[#1E2B7B] px-3.5 text-xs font-semibold text-white hover:bg-[#28389E]"
+                  >
+                    <UsersRound className="size-4" aria-hidden="true" />
+                    Manage Team &amp; Schools
+                  </Button>
+</section>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── Slide-over drawer: team & schools for one group ────────────── */}
+      {drawerGroup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${drawerGroup.name} — manage team and schools`}
+          className="fixed inset-0 z-50"
+        >
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={closePanel}
+            className="absolute inset-0 bg-black/70 cursor-default animate-in fade-in"
+          />
+          <div className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col border-l border-[#22263C] bg-[#0D1019] shadow-2xl animate-in slide-in-from-right duration-300">
+            <div className="flex items-start justify-between gap-3 border-b border-[#22263C] px-4 py-3.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-semibold text-white truncate">
+                    {drawerGroup.name}
+                  </h3>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-xs font-semibold text-indigo-200">
+                    <MapPin className="size-3.5" aria-hidden="true" />
+                    {drawerRegionLabel ? formatRegionLabel(drawerRegionLabel) : 'Region not set'}
+                  </span>
+                  {drawerGroup.members.length > 0 && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                        drawerAssignedCount === drawerGroup.members.length
+                          ? 'border-status-ok/30 bg-status-ok/10 text-status-ok'
+                          : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      }`}
+                    >
+                      {drawerAssignedCount}/{drawerGroup.members.length} assigned
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-400">
+                  {drawerGroup.members.length}{' '}
+                  {drawerGroup.members.length === 1 ? 'officer' : 'officers'} · Leader:{' '}
+                  <span className="font-semibold text-slate-200">
+                    {drawerGroup.leaderName || 'Not chosen'}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closePanel}
+                aria-label={`Close ${drawerGroup.name}`}
+                className="size-11 shrink-0 rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Group management"
+              className="flex gap-1.5 border-b border-[#22263C] px-4 pt-3"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'officers'}
+                onClick={() => setDrawerTab('officers')}
+                className={`min-h-11 rounded-t-xl px-3.5 text-xs font-semibold transition cursor-pointer ${
+                  drawerTab === 'officers'
+                    ? 'bg-[#11131F] text-white border border-b-0 border-[#22263C]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Officers &amp; Leader
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'schools'}
+                onClick={() => setDrawerTab('schools')}
+                className={`min-h-11 rounded-t-xl px-3.5 text-xs font-semibold transition cursor-pointer ${
+                  drawerTab === 'schools'
+                    ? 'bg-[#11131F] text-white border border-b-0 border-[#22263C]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Daily School Assignment
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {drawerTab === 'officers' ? (
+                <>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-500">Officers in this group</p>
-                    {group.members.length === 0 ? (
+                    {drawerGroup.members.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-[#22263C] px-3 py-3 text-xs text-slate-500">
-                        No officers added yet.
+                        No officers added yet. Choose one below to add them to {drawerGroup.name}.
                       </p>
                     ) : (
                       <ul className="space-y-1.5">
-                        {group.members.map((member) => (
+                        {drawerGroup.members.map((member) => (
                           <li
                             key={member.id}
                             className="flex flex-wrap items-center gap-2 rounded-xl border border-[#1E2438] bg-[#0D1019] px-3 py-2"
@@ -942,7 +1171,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                             <span className="min-w-0 flex-1">
                               <span className="block text-xs font-semibold text-slate-200 truncate">
                                 {member.name}
-                                {member.id === group.leaderOfficerId && (
+                                {member.id === drawerGroup.leaderOfficerId && (
                                   <TooltipProvider>
                                     <Tooltip>
                                       <TooltipTrigger asChild>
@@ -963,11 +1192,13 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                                 {member.phone || member.staffId || 'No contact on file'}
                               </span>
                             </span>
-                            {member.id !== group.leaderOfficerId && (
+                            {member.id !== drawerGroup.leaderOfficerId && (
                               <Button
                                 type="button"
                                 disabled={busy !== null}
-                                onClick={() => void changeMember(group, member.id, 'make-leader')}
+                                onClick={() =>
+                                  void changeMember(drawerGroup, member.id, 'make-leader')
+                                }
                                 variant="outline"
                                 className="min-h-11 rounded-xl border-amber-500/25 bg-amber-500/5 px-3 text-xs text-amber-200 hover:bg-amber-500/15"
                               >
@@ -978,30 +1209,41 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                               type="button"
                               disabled={busy !== null}
                               onClick={() =>
-                                setPendingChoice({ kind: 'remove-member', group, member })
+                                setPendingChoice({
+                                  kind: 'remove-member',
+                                  group: drawerGroup,
+                                  member,
+                                })
                               }
                               variant="outline"
-                              aria-label={`Remove ${member.name} from ${group.name}`}
+                              aria-label={`Remove ${member.name} from ${drawerGroup.name}`}
                               className="min-h-11 rounded-xl border-[#2A3048] bg-white/5 px-3 text-xs text-slate-300 hover:bg-white/10"
                             >
                               <X className="size-4" aria-hidden="true" />
-                              Remove from group
+                              Remove
                             </Button>
                           </li>
                         ))}
                       </ul>
                     )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-500">Add an officer</p>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <select
-                        value={addByGroup[group.id] || ''}
+                        value={addByGroup[drawerGroup.id] || ''}
                         onChange={(e) =>
-                          setAddByGroup((prev) => ({ ...prev, [group.id]: e.target.value }))
+                          setAddByGroup((prev) => ({
+                            ...prev,
+                            [drawerGroup.id]: e.target.value,
+                          }))
                         }
-                        aria-label={`Choose an officer to add to ${group.name}`}
+                        aria-label={`Choose an officer to add to ${drawerGroup.name}`}
                         className={`${inputClass} sm:flex-1`}
                       >
                         <option value="">Choose an officer to add</option>
-                        {availableOfficers.map((o) => (
+                        {drawerAvailableOfficers.map((o) => (
                           <option key={o.id} value={o.id}>
                             {o.name}
                             {o.groupName ? ` · ${o.groupName}` : ''}
@@ -1010,12 +1252,16 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                       </select>
                       <Button
                         type="button"
-                        disabled={busy !== null || !addByGroup[group.id]}
-                        title={!addByGroup[group.id] ? 'Choose an officer first' : undefined}
-                        onClick={() => void changeMember(group, addByGroup[group.id], 'add')}
-                        variant={addByGroup[group.id] ? 'default' : 'outline'}
+                        disabled={busy !== null || !addByGroup[drawerGroup.id]}
+                        title={
+                          !addByGroup[drawerGroup.id] ? 'Choose an officer first' : undefined
+                        }
+                        onClick={() =>
+                          void changeMember(drawerGroup, addByGroup[drawerGroup.id], 'add')
+                        }
+                        variant={addByGroup[drawerGroup.id] ? 'default' : 'outline'}
                         className={`min-h-11 rounded-xl px-3.5 text-xs ${
-                          addByGroup[group.id]
+                          addByGroup[drawerGroup.id]
                             ? 'border-transparent bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
                             : 'border-[#2A3048] bg-white/5 text-slate-200 hover:bg-white/10'
                         }`}
@@ -1024,113 +1270,112 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                         Add officer
                       </Button>
                     </div>
-                    {!addByGroup[group.id] && (
+                    {!addByGroup[drawerGroup.id] && (
                       <p className="px-1 text-xs text-slate-500">Choose an officer first.</p>
                     )}
-                  </div>
-
-                  <div className="space-y-2 border-t border-[#1E2438] pt-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-500">
-                        Schools for {formatSchoolDate(date, today)}
+                    {drawerAvailableOfficers.length === 0 && (
+                      <p className="px-1 text-xs text-slate-500">
+                        No more officers available in this region.
                       </p>
-                      <div className="flex items-center gap-2">
-                        {group.members.length > 0 && (
-                          <span
-                            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                              assignedCount === group.members.length
-                                ? 'border-status-ok/30 bg-status-ok/10 text-status-ok'
-                                : 'border-[#22263C] bg-[#11131F] text-slate-400'
-                            }`}
-                          >
-                            {assignedCount}/{group.members.length} with a school
-                          </span>
-                        )}
-                        <Button
-                          type="button"
-                          data-panel-opener={openerKey}
-                          onClick={() =>
-                            isPanelOpen ? closePanel() : openPanel(group, openerKey)
-                          }
-                          aria-expanded={isPanelOpen}
-                          variant="outline"
-                          className="min-h-11 rounded-xl border-[#2A3048] bg-[#1E2B7B]/30 px-3 text-xs text-slate-200 hover:bg-[#1E2B7B]/60"
-                        >
-                          {isPanelOpen ? <X className="size-4" /> : <School className="size-4" />}
-                          {isPanelOpen ? 'Close' : 'Assign schools'}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {isPanelOpen && groupCenters.length > 0 && (
-                      <div className="flex flex-col sm:flex-row gap-2 rounded-xl border border-[#2A3048] bg-[#0A0D17] p-2.5">
-                        <select
-                          value={bulkCenterByGroup[group.id] || ''}
-                          onChange={(e) =>
-                            setBulkCenterByGroup((prev) => ({
-                              ...prev,
-                              [group.id]: e.target.value,
-                            }))
-                          }
-                          aria-label={`Choose one school for the whole ${group.name}`}
-                          className={`${inputClass} sm:flex-1`}
-                        >
-                          <option value="">Assign the whole group to one school</option>
-                          {groupCenters.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          type="button"
-                          disabled={busy !== null || !bulkCenterByGroup[group.id]}
-                          title={!bulkCenterByGroup[group.id] ? 'Choose a school first' : undefined}
-                          onClick={() => void assignAll(group)}
-                          className={`min-h-11 rounded-xl px-3.5 text-xs font-semibold text-white ${
-                            busy === `assign-${group.id}-all`
-                              ? 'bg-[#16205e]'
-                              : 'bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
-                          }`}
-                        >
-                          {busy === `assign-${group.id}-all` ? (
-                            <Loader2 className="size-4 motion-safe:animate-spin" />
-                          ) : (
-                            <School className="size-4" />
-                          )}
-                          {busy === `assign-${group.id}-all` ? 'Assigning…' : 'Assign all'}
-                        </Button>
-                      </div>
                     )}
-                    {isPanelOpen && !bulkCenterByGroup[group.id] && groupCenters.length > 0 && (
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-400">
+                    Schools for{' '}
+                    <span className="font-semibold text-slate-200">
+                      {formatSchoolDate(date, today)}
+                    </span>{' '}
+                    · Ghana uses GMT.
+                  </p>
+
+                  {drawerCenters.length > 0 && drawerGroup.members.length > 0 && (
+                    <div className="flex flex-col sm:flex-row gap-2 rounded-xl border border-[#2A3048] bg-[#0A0D17] p-2.5">
+                      <select
+                        value={bulkCenterByGroup[drawerGroup.id] || ''}
+                        onChange={(e) =>
+                          setBulkCenterByGroup((prev) => ({
+                            ...prev,
+                            [drawerGroup.id]: e.target.value,
+                          }))
+                        }
+                        aria-label={`Choose one school for the whole ${drawerGroup.name}`}
+                        className={`${inputClass} sm:flex-1`}
+                      >
+                        <option value="">Assign the whole group to one school</option>
+                        {drawerCenters.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="button"
+                        disabled={busy !== null || !bulkCenterByGroup[drawerGroup.id]}
+                        title={
+                          !bulkCenterByGroup[drawerGroup.id] ? 'Choose a school first' : undefined
+                        }
+                        onClick={() => void assignAll(drawerGroup)}
+                        className={`min-h-11 rounded-xl px-3.5 text-xs font-semibold text-white ${
+                          busy === `assign-${drawerGroup.id}-all`
+                            ? 'bg-[#16205e]'
+                            : 'bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
+                        }`}
+                      >
+                        {busy === `assign-${drawerGroup.id}-all` ? (
+                          <Loader2 className="size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <School className="size-4" />
+                        )}
+                        {busy === `assign-${drawerGroup.id}-all` ? 'Assigning…' : 'Assign all'}
+                      </Button>
+                    </div>
+                  )}
+                  {drawerCenters.length > 0 &&
+                    drawerGroup.members.length > 0 &&
+                    !bulkCenterByGroup[drawerGroup.id] && (
                       <p className="px-1 text-xs text-slate-500">Choose a school first.</p>
                     )}
 
-                    {groupCenters.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-[#22263C] px-3 py-3 text-xs text-amber-300/90">
-                        No centres in this region yet. Register a centre in{' '}
-                        {group.regionName || regionName(group.regionId)} first.
+                  {drawerCenters.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-[#22263C] px-3 py-3 text-xs text-amber-300/90">
+                      No centres in this region yet. Register a centre in{' '}
+                      {drawerRegionLabel ? formatRegionLabel(drawerRegionLabel) : 'this region'}{' '}
+                      first.
+                    </p>
+                  ) : drawerGroup.members.length === 0 ? (
+                    <div className="space-y-2 rounded-xl border border-dashed border-[#22263C] px-3 py-3">
+                      <p className="text-xs text-slate-500">
+                        Add officers first, then come back to assign their schools.
                       </p>
-                    ) : group.members.length === 0 ? (
-                      <p className="px-1 text-xs text-slate-500">
-                        Add officers above before assigning schools.
-                      </p>
-                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setDrawerTab('officers')}
+                        className="min-h-11 rounded-xl border-[#2A3048] bg-white/5 px-3 text-xs text-slate-200 hover:bg-white/10"
+                      >
+                        <UsersRound className="size-4" aria-hidden="true" />
+                        Go to Officers &amp; Leader
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
                       <ul className="space-y-2">
-                        {group.members.map((member) => {
-                          const key = rowKey(group.id, member.id)
+                        {drawerGroup.members.map((member) => {
+                          const key = rowKey(drawerGroup.id, member.id)
                           const row = panel.rows[key] || {
                             chosenId:
-                              group.assignments.find((a) => a.officerId === member.id)?.centerId ||
-                              '',
+                              drawerGroup.assignments.find((a) => a.officerId === member.id)
+                                ?.centerId || '',
                             savedId:
-                              group.assignments.find((a) => a.officerId === member.id)?.centerId ||
-                              null,
-                            state: group.assignments.some((a) => a.officerId === member.id)
+                              drawerGroup.assignments.find((a) => a.officerId === member.id)
+                                ?.centerId || null,
+                            state: drawerGroup.assignments.some((a) => a.officerId === member.id)
                               ? ('saved' as const)
                               : ('idle' as const),
                           }
-                          const savedName = group.assignments.find(
+                          const savedName = drawerGroup.assignments.find(
                             (a) => a.officerId === member.id,
                           )?.centerName
                           return (
@@ -1138,26 +1383,49 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                               key={member.id}
                               rowKey={key}
                               officerName={member.name}
-                              centers={groupCenters}
+                              centers={drawerCenters}
                               savedName={savedName || null}
                               row={row}
                               onChange={(centerId) => dispatch({ type: 'change', key, centerId })}
                               onEdit={() => dispatch({ type: 'edit', key })}
-                              onSave={() => void saveSchool(group, member, row.chosenId)}
-                              onRemove={() => void removeSchool(group, member)}
-                              onTryAgain={() => void saveSchool(group, member, row.chosenId)}
+                              onSave={() => void saveSchool(drawerGroup, member, row.chosenId)}
+                              onRemove={() => void removeSchool(drawerGroup, member)}
+                              onTryAgain={() =>
+                                void saveSchool(drawerGroup, member, row.chosenId)
+                              }
                             />
                           )
                         })}
                       </ul>
-                    )}
-                  </div>
-                </section>
-              )
-            })}
+                      <Button
+                        type="button"
+                        disabled={busy !== null || drawerDirtyCount === 0}
+                        title={
+                          drawerDirtyCount === 0
+                            ? 'No changed schools to save'
+                            : undefined
+                        }
+                        onClick={() => void saveAllSchools(drawerGroup)}
+                        className="w-full min-h-11 rounded-xl bg-[#3b57f0] px-3.5 text-xs font-semibold text-white hover:bg-[#4b65ff] disabled:opacity-50"
+                      >
+                        {busy !== null ? (
+                          <Loader2 className="size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <Check className="size-4" />
+                        )}
+                        Save all changes
+                        {drawerDirtyCount > 0
+                          ? ` (${drawerDirtyCount} changed)`
+                          : ''}
+                      </Button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={pendingChoice !== null}
