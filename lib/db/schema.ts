@@ -67,6 +67,22 @@ export const systemTelemetry = pgTable('system_telemetry', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Cleared telemetry lands here instead of being deleted, so an accidental
+// "Clear Logs" in the console can be undone with one click (Restore).
+export const systemTelemetryArchive = pgTable('system_telemetry_archive', {
+  id: uuid('id').primaryKey(),
+  eventType: text('event_type').notNull(),
+  route: text('route'),
+  message: text('message'),
+  stackTrace: text('stack_trace'),
+  metadata: jsonb('metadata').notNull().default({}),
+  userId: text('user_id'),
+  userRole: text('user_role'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  clearedAt: timestamp('cleared_at', { withTimezone: true }).notNull().defaultNow(),
+  clearedBy: text('cleared_by'),
+})
+
 // Remote feature flags with staged publishing: preview_enabled is the draft the
 // developer edits in /sys-console; live_enabled is what WAEC users receive.
 // publish_feature_flags() copies preview -> live atomically and bumps the version.

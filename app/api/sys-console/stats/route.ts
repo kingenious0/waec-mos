@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
       activeAdmins15m: 0,
       activeOfficers15m: 0,
       errors24h: 0,
+      archivedCount: 0,
       checkinRate: null,
       checkinDue: 0,
       checkinArrived: 0,
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
           (SELECT COUNT(DISTINCT user_id)::int FROM system_telemetry
             WHERE user_id IS NOT NULL AND user_role = 'FIELD_OFFICER'
               AND created_at >= now() - interval '15 minutes') AS active_officers_15m,
+          (SELECT COUNT(*)::int FROM system_telemetry_archive) AS archived_count,
           (SELECT COUNT(*)::int FROM daily_school_assignments WHERE date = ${today}) AS checkin_due,
           (SELECT COUNT(DISTINCT officer_id)::int FROM arrival_events
             WHERE kind = 'ARRIVAL' AND server_time >= (now() AT TIME ZONE 'UTC')::date) AS checkin_arrived
@@ -73,6 +75,7 @@ export async function GET(request: NextRequest) {
       activeAdmins15m: num(k.active_admins_15m),
       activeOfficers15m: num(k.active_officers_15m),
       errors24h: num(k.errors_24h),
+      archivedCount: num(k.archived_count),
       checkinRate: due > 0 ? Math.round((Math.min(arrived, due) / due) * 100) : null,
       checkinDue: due,
       checkinArrived: arrived,

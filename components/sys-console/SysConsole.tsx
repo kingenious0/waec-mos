@@ -56,6 +56,7 @@ interface Stats {
   activeAdmins15m: number
   activeOfficers15m: number
   errors24h: number
+  archivedCount: number
   checkinRate: number | null
   checkinDue: number
   checkinArrived: number
@@ -308,13 +309,28 @@ function TelemetryTab({ onToast }: { onToast: (m: string) => void }) {
       const res = await fetch('/api/sys-console/telemetry', { method: 'DELETE' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error || 'Could not clear logs')
-      onToast(`Telemetry logs cleared (${data.deleted ?? 0} rows).`)
+      onToast(`Logs archived (${data.archived ?? 0} rows) — restorable anytime.`)
       await load()
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not clear logs.')
     } finally {
       setBusy(false)
       setConfirmClear(false)
+    }
+  }
+
+  const restoreLogs = async () => {
+    setBusy(true)
+    try {
+      const res = await fetch('/api/sys-console/telemetry/restore', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Could not restore logs')
+      onToast(`Restored ${data.restored ?? 0} archived log rows.`)
+      await load()
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not restore logs.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -387,15 +403,32 @@ function TelemetryTab({ onToast }: { onToast: (m: string) => void }) {
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Live error &amp; incident feed
             </h3>
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              disabled={busy}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
-            >
-              <Trash2 className="size-3.5" />
-              Clear Logs
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void restoreLogs()}
+                disabled={busy || !stats || stats.archivedCount === 0}
+                title={
+                  stats && stats.archivedCount > 0
+                    ? `${stats.archivedCount} archived rows can be restored`
+                    : 'No archived logs to restore'
+                }
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40 cursor-pointer"
+              >
+                <Undo2 className="size-3.5" />
+                Restore cleared logs
+                {stats && stats.archivedCount > 0 ? ` (${stats.archivedCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                disabled={busy}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="size-3.5" />
+                Clear Logs
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Log filter">
@@ -437,8 +470,8 @@ function TelemetryTab({ onToast }: { onToast: (m: string) => void }) {
       <ConfirmDialog
         open={confirmClear}
         title="Clear all telemetry logs?"
-        description="Every page view, error and event record will be permanently deleted. Live users are not affected."
-        confirmLabel="Clear all logs"
+        description="Every page view, error and event record will be moved to the archive — nothing is deleted, and you can restore them anytime with Restore cleared logs. Live users are not affected."
+        confirmLabel="Archive all logs"
         cancelLabel="Cancel"
         tone="danger"
         busy={busy}

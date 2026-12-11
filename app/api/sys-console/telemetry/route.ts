@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
-import { desc, inArray } from 'drizzle-orm'
+import { desc, inArray, sql } from 'drizzle-orm'
 import { requireSystemOwner } from '@/lib/auth/guard'
+import { executeRows } from '@/lib/execute-rows'
 
 const FILTERS: Record<string, string[]> = {
   all: [],
@@ -57,19 +58,62 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** DELETE — owner only: clear all telemetry/error logs. */
+/**
+ * DELETE — owner only: ARCHIVE all telemetry rows (never hard-delete), so an
+ * accidental clear can be restored. Rows move to system_telemetry_archive
+ * with cleared_at/cleared_by stamped.
+ */
 export async function DELETE(request: NextRequest) {
   const gate = await requireSystemOwner(request)
   if (gate.error) return gate.error
   if (!isLiveDatabase || !db) {
-    return NextResponse.json({ success: true, deleted: 0 })
+    return NextResponse.json({ success: true, archived: 0 })
   }
   try {
-    const deleted = await db
-      .delete(schema.systemTelemetry)
-      .returning({ id: schema.systemTelemetry.id })
-    return NextResponse.json({ success: true, deleted: deleted.length })
+    const result = await db.execute(sql`
+      WITH moved AS (
+        INSERT INTO system_telemetry_archive
+          (id, event_type, route, message, stack_trace, metadata, user_id, user_role, created_at, cleared_by)
+        SELECT id, event_type, route, message, stack_trace, metadata, user_id, user_role, created_at, ${gate.user.id}
+        FROM system_telemetry
+        RETURNING id
+      )
+      DELETE FROM system_telemetry WHERE id IN (SELECT id FROM moved)
+      RETURNING id
+    `)
+    const archived = executeRows(result).length
+    return NextResponse.json({ success: true, archived })
   } catch {
-    return NextResponse.json({ error: 'Could not clear logs' }, { status: 500 })
+    return NextResponse.json({ error: 'Could not archive logs' }, { status: 500 })
+  }
+}
+
+/**
+ * POST — owner only: restore archived rows back into the live telemetry
+ * table (undo a Clear Logs). Rows already present are skipped.
+ */
+export async function restoreArchived(request: NextRequest) {
+  const gate = await requireSystemOwner(request)
+  if (gate.error) return gate.error
+  if (!isLiveDatabase || !db) {
+    return NextResponse.json({ success: true, restored: 0 })
+  }
+  try {
+    const result = await db.execute(sql`
+      WITH moved AS (
+        INSERT INTO system_telemetry
+          (id, event_type, route, message, stack_trace, metadata, user_id, user_role, created_at)
+        SELECT id, event_type, route, message, stack_trace, metadata, user_id, user_role, created_at
+        FROM system_telemetry_archive
+        ON CONFLICT (id) DO NOTHING
+        RETURNING id
+      )
+      DELETE FROM system_telemetry_archive WHERE id IN (SELECT id FROM moved)
+      RETURNING id
+    `)
+    const restored = executeRows(result).length
+    return NextResponse.json({ success: true, restored })
+  } catch {
+    return NextResponse.json({ error: 'Could not restore logs' }, { status: 500 })
   }
 }
