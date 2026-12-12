@@ -332,6 +332,7 @@ export default function AdminPage() {
   const [undoBlock, setUndoBlock] = useState<UserAccount | null>(null)
   const [isDeletingRecord, setIsDeletingRecord] = useState(false)
   const [centerSearchQuery, setCenterSearchQuery] = useState('')
+  const [centerRegionFilter, setCenterRegionFilter] = useState('ALL')
   const [centerDistrictFilter, setCenterDistrictFilter] = useState('ALL')
   const [centerStatusFilter, setCenterStatusFilter] = useState<'ALL' | 'NEEDS_PIN'>('ALL')
   const [showImportModal, setShowImportModal] = useState(false)
@@ -644,8 +645,48 @@ export default function AdminPage() {
     }
   }
 
+  // Region options for the centres filter — derived from the loaded centres,
+  // labelled cleanly ("Ashanti Region") and matched by normalised key so
+  // "Ashanti" and "Ashanti Region" rows count as one region.
+  const centerRegionOptions = useMemo(() => {
+    const counts = new Map<string, { value: string; label: string; count: number }>()
+    for (const c of examCenters) {
+      const base = regionBaseName(c.regionName)
+      if (!base) continue
+      const key = base.toLowerCase()
+      const current = counts.get(key)
+      if (current) current.count++
+      else counts.set(key, { value: base, label: formatRegionLabel(base), count: 1 })
+    }
+    return [...counts.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+    )
+  }, [examCenters])
+
+  // Districts offered in the dropdown: the full list normally, narrowed to
+  // the selected region's districts (from its centres) when a region is picked.
+  const centerDistrictOptions = useMemo(() => {
+    if (centerRegionFilter === 'ALL') return districts
+    const seen = new Map<string, DistrictOption>()
+    for (const c of examCenters) {
+      if (!c.districtId || regionKey(c.regionName) !== regionKey(centerRegionFilter)) continue
+      if (!seen.has(c.districtId)) {
+        seen.set(c.districtId, {
+          id: c.districtId,
+          name: c.districtName || c.districtId,
+          code: '',
+          regionId: '',
+        })
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [centerRegionFilter, districts, examCenters])
+
   const filteredCenters = useMemo(() => {
     let list = examCenters
+    if (centerRegionFilter !== 'ALL') {
+      list = list.filter((c) => regionKey(c.regionName) === regionKey(centerRegionFilter))
+    }
     if (centerDistrictFilter !== 'ALL') {
       list = list.filter((c) => c.districtId === centerDistrictFilter)
     }
@@ -658,11 +699,18 @@ export default function AdminPage() {
         (c) =>
           c.name.toLowerCase().includes(q) ||
           (c.code || '').toLowerCase().includes(q) ||
-          (c.districtName && c.districtName.toLowerCase().includes(q)),
+          (c.districtName && c.districtName.toLowerCase().includes(q)) ||
+          (c.regionName && c.regionName.toLowerCase().includes(q)),
       )
     }
     return list
-  }, [examCenters, centerDistrictFilter, centerStatusFilter, centerSearchQuery])
+  }, [
+    examCenters,
+    centerRegionFilter,
+    centerDistrictFilter,
+    centerStatusFilter,
+    centerSearchQuery,
+  ])
 
   const totalCriticalSosCount = Math.max(activeSosCount, criticalSosIncidents.length)
   const defaultRadiusMeters = parseGeofenceRadiusMeters(systemSettings.geofenceRadius)
@@ -2808,7 +2856,7 @@ export default function AdminPage() {
                   </p>
                 </div>
 
-                {/* Search & district filter — sits directly on the page, no card */}
+                {/* Search, region & district filters — sit directly on the page, no card */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <div className="flex-1 relative">
                     <Search className="size-4 absolute left-3 top-3 text-slate-500" />
@@ -2835,13 +2883,33 @@ export default function AdminPage() {
                   <div className="relative min-w-[170px]">
                     <Filter className="size-3.5 absolute left-3 top-3 text-slate-400 pointer-events-none" />
                     <select
+                      value={centerRegionFilter}
+                      onChange={(e) => {
+                        setCenterRegionFilter(e.target.value)
+                        setCenterDistrictFilter('ALL')
+                      }}
+                      aria-label="Filter by region"
+                      className="w-full rounded-xl border border-[#22263C] bg-[#0E111D] py-2.5 pl-8 pr-7 text-xs text-slate-200 focus:outline-hidden focus:border-indigo-400 font-sans appearance-none cursor-pointer min-h-[44px]"
+                    >
+                      <option value="ALL">All regions</option>
+                      {centerRegionOptions.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label} ({r.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="relative min-w-[170px]">
+                    <Filter className="size-3.5 absolute left-3 top-3 text-slate-400 pointer-events-none" />
+                    <select
                       value={centerDistrictFilter}
                       onChange={(e) => setCenterDistrictFilter(e.target.value)}
                       aria-label="Filter by district"
                       className="w-full rounded-xl border border-[#22263C] bg-[#0E111D] py-2.5 pl-8 pr-7 text-xs text-slate-200 focus:outline-hidden focus:border-indigo-400 font-sans appearance-none cursor-pointer min-h-[44px]"
                     >
                       <option value="ALL">All districts</option>
-                      {districts.map((d) => (
+                      {centerDistrictOptions.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
                         </option>
@@ -2895,12 +2963,13 @@ export default function AdminPage() {
                       No examination centres match your filters
                     </p>
                     <p className="text-xs text-slate-500">
-                      Try adjusting your search query or reset the district filter.
+                      Try adjusting your search query or reset the region and district filters.
                     </p>
                     <button
                       type="button"
                       onClick={() => {
                         setCenterSearchQuery('')
+                        setCenterRegionFilter('ALL')
                         setCenterDistrictFilter('ALL')
                         setCenterStatusFilter('ALL')
                       }}
