@@ -5,8 +5,8 @@
  * emergency gesture stays fast, predictable and consistent across web and APK.
  */
 
-/** One second is long enough to prevent a pocket dial, short enough under stress. */
-export const SOS_HOLD_MS = 1000
+/** 1.5 seconds is long enough to prevent a pocket dial, short enough under stress. */
+export const SOS_HOLD_MS = 1500
 
 /** How long the "help sent" confirmation stays visible before the button resets. */
 export const SOS_RESET_MS = 3200

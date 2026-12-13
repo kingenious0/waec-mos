@@ -1,21 +1,18 @@
 'use client'
 
 /**
- * Officer emergency trigger.
+ * Officer emergency trigger — dock button only (nothing floats over content).
  *
- * HCI rules for an emergency control:
- * - always reachable (floating, in the thumb zone on phones)
- * - visually unmistakable (large, solid red, plain "EMERGENCY SOS" label)
- * - one quick gesture (1s hold prevents pocket dials without slowing a real call for help)
- * - immediate, plain-language feedback and haptics
- * - keyboard and screen-reader equivalent
+ * Press and hold 1.5s with a progress ring; a full-screen "Keep holding"
+ * overlay mirrors the hold (role="alertdialog"). Release cancels. Keyboard
+ * Space/Enter hold works the same. Vibration on start/complete/cancel.
+ * Offline completes queue the SOS on the page side.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertOctagon, Check } from 'lucide-react'
+import { AlertTriangle, Check } from 'lucide-react'
 import {
   SOS_HOLD_MS,
   SOS_RESET_MS,
-  sosCountdownLabel,
   sosHoldProgress,
   sosResultLabel,
 } from '@/lib/field/sos'
@@ -23,15 +20,14 @@ import {
 interface SosHoldButtonProps {
   onTriggerSos: () => Promise<void> | void
   isOffline?: boolean
-  /** dock = wide bar in the action dock; floating = fixed thumb-zone pill */
-  variant?: 'dock' | 'floating'
-  className?: string
 }
 
 type Phase = 'idle' | 'sent' | 'cancelled'
 
 const RING_RADIUS = 18
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const OVERLAY_RING_RADIUS = 84
+const OVERLAY_CIRCUMFERENCE = 2 * Math.PI * OVERLAY_RING_RADIUS
 const CANCEL_RESET_MS = 2000
 
 function vibrate(pattern: number | number[]) {
@@ -43,12 +39,7 @@ function vibrate(pattern: number | number[]) {
   }
 }
 
-export function SosHoldButton({
-  onTriggerSos,
-  isOffline = false,
-  variant = 'dock',
-  className = '',
-}: SosHoldButtonProps) {
+export function SosHoldButton({ onTriggerSos, isOffline = false }: SosHoldButtonProps) {
   const [progress, setProgress] = useState(0)
   const [holding, setHolding] = useState(false)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -150,17 +141,19 @@ export function SosHoldButton({
     phase === 'sent'
       ? sosResultLabel(isOffline)
       : phase === 'cancelled'
-      ? 'Cancelled — hold again to send help'
-      : null
+        ? 'Cancelled — hold again to send help'
+        : null
 
   const subLabel =
     phase === 'sent'
       ? 'Regional Command alerted'
       : holding
-      ? sosCountdownLabel(progress)
-      : isOffline
-      ? 'Hold 1s to save — sends when online'
-      : 'Hold 1s to send help now'
+        ? 'Keep holding…'
+        : isOffline
+          ? 'Hold to save — sends when back online'
+          : 'Press and hold 1.5 seconds'
+
+  const remainingSeconds = Math.max(0, (1 - progress) * (SOS_HOLD_MS / 1000))
 
   const ring = (
     <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
@@ -187,28 +180,13 @@ export function SosHoldButton({
     </svg>
   )
 
-  const icon =
-    phase === 'sent' ? (
-      <Check className="relative z-10 size-5 text-white" strokeWidth={3} />
-    ) : (
-      <AlertOctagon className="relative z-10 size-5 text-white" />
-    )
-
   return (
-    <div
-      className={variant === 'floating' ? 'fixed right-4 z-40 lg:hidden' : `relative ${className}`}
-      style={
-        variant === 'floating'
-          ? // Sits clear above the fixed mobile action dock (~84px + safe area).
-            { bottom: 'calc(6.5rem + env(safe-area-inset-bottom, 0px))' }
-          : undefined
-      }
-    >
+    <div className="relative w-full">
       {feedback && (
         <div
           role="status"
           aria-live="polite"
-          className={`absolute left-0 right-0 -top-11 z-10 mx-auto w-max max-w-[90vw] rounded-xl px-3 py-2 text-center text-xs font-medium shadow-lg ${
+          className={`absolute left-0 right-0 -top-11 z-10 mx-auto w-max max-w-[90vw] rounded-xl px-3 py-2 text-center text-sm font-medium shadow-lg ${
             phase === 'sent' ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-[#1A1204]'
           }`}
         >
@@ -218,7 +196,7 @@ export function SosHoldButton({
 
       <button
         type="button"
-        aria-label="Emergency SOS. Press and hold for one second to send your location to Regional Command."
+        aria-label="Emergency SOS. Press and hold for 1.5 seconds to send your location to Regional Command."
         onPointerDown={(event) => {
           event.preventDefault()
           event.currentTarget.focus()
@@ -231,35 +209,73 @@ export function SosHoldButton({
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         style={{ touchAction: 'none' }}
-        className={
-          variant === 'floating'
-            ? `flex h-16 items-center gap-3 rounded-full bg-[#BE123C] pl-4 pr-5 text-white ring-1 ring-white/15 transition active:scale-[0.98] motion-reduce:transition-none cursor-pointer select-none ${
-                holding ? 'bg-[#9F1239] ring-2 ring-white/30' : ''
-              }`
-            : `flex h-16 w-full items-center gap-3 rounded-2xl border border-rose-200/20 bg-[#BE123C] px-4 text-white transition active:scale-[0.99] motion-reduce:transition-none cursor-pointer select-none ${
-                holding ? 'bg-[#9F1239]' : ''
-              }`
-        }
+        className={`flex h-[60px] w-full items-center gap-3 rounded-2xl border-2 px-4 transition select-none cursor-pointer active:scale-[0.99] motion-reduce:transition-none ${
+          holding
+            ? 'border-rose-500 bg-rose-600/20 text-rose-100'
+            : 'border-rose-500/70 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15'
+        }`}
       >
         <span className="relative flex size-11 shrink-0 items-center justify-center">
           {ring}
-          {icon}
+          {phase === 'sent' ? (
+            <Check className="relative z-10 size-5 text-white" strokeWidth={3} />
+          ) : (
+            <AlertTriangle className="relative z-10 size-5 text-rose-300" />
+          )}
         </span>
-
-        {variant === 'floating' ? (
-          <span className="text-base font-semibold">SOS</span>
-        ) : (
-          <>
-            <span className="min-w-0 flex-1 text-left leading-tight">
-              <span className="block text-sm font-semibold">Emergency SOS</span>
-              <span className="block text-xs text-white/85">{subLabel}</span>
-            </span>
-            <span className="shrink-0 rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold tabular-nums">
-              191
-            </span>
-          </>
-        )}
+        <span className="min-w-0 flex-1 text-left leading-tight">
+          <span className="block text-base font-semibold">Hold for SOS</span>
+          <span className="block text-sm text-rose-200/70">{subLabel}</span>
+        </span>
       </button>
+
+      {holding && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`Keep holding. Sending SOS in ${remainingSeconds.toFixed(1)} seconds.`}
+          className="fixed inset-0 z-[90] flex flex-col items-center justify-center gap-5 bg-[#1A0508]/92 px-6 text-center font-sans"
+        >
+          <span className="relative flex size-48 items-center justify-center">
+            <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 200 200" aria-hidden="true">
+              <circle
+                cx="100"
+                cy="100"
+                r={OVERLAY_RING_RADIUS}
+                fill="none"
+                stroke="rgba(255,255,255,0.18)"
+                strokeWidth="7"
+              />
+              <circle
+                cx="100"
+                cy="100"
+                r={OVERLAY_RING_RADIUS}
+                fill="none"
+                stroke="#F87171"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={OVERLAY_CIRCUMFERENCE}
+                strokeDashoffset={OVERLAY_CIRCUMFERENCE * (1 - progress)}
+                className="transition-[stroke-dashoffset] duration-75 ease-linear motion-reduce:transition-none"
+              />
+            </svg>
+            <AlertTriangle className="size-16 text-rose-300" aria-hidden="true" />
+          </span>
+          <p className="text-2xl font-bold text-white">Keep holding</p>
+          <p className="max-w-xs text-base leading-relaxed text-rose-100/85">
+            Sending SOS in {remainingSeconds.toFixed(1)} seconds. Your controller will get your
+            location.
+          </p>
+          <button
+            type="button"
+            onClick={cancel}
+            onPointerDown={cancel}
+            className="min-h-12 rounded-xl border border-white/30 bg-white/5 px-6 text-base font-semibold text-white cursor-pointer"
+          >
+            Let go to cancel
+          </button>
+        </div>
+      )}
     </div>
   )
 }

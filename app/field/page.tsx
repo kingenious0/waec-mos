@@ -3,26 +3,32 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { CheckCircle2, AlertTriangle, Radio, Building2, X, Camera } from 'lucide-react'
+import {
+  CheckCircle2,
+  AlertTriangle,
+  Radio,
+  Building2,
+  X,
+  Loader2,
+  MapPin,
+  Check,
+  Navigation,
+} from 'lucide-react'
 import { getClientSession, signOutEverywhere, SessionData } from '@/lib/auth/session'
 import { ProfileModal } from '@/components/profile/ProfileModal'
 import { EmergencySosModal } from '@/components/emergency/EmergencySosModal'
 import { FieldHeader } from '@/components/field/FieldHeader'
-import { StatusCard, StatusCardState } from '@/components/field/StatusCard'
-import { VenueCard } from '@/components/field/VenueCard'
-import { PaperTiles, PaperAssignment } from '@/components/field/PaperTiles'
 import { DayTimeline, TimelineItem } from '@/components/field/DayTimeline'
-import { CheckInButton } from '@/components/field/CheckInButton'
 import { SosHoldButton } from '@/components/field/SosHoldButton'
-import { ReportButton } from '@/components/field/ReportButton'
-import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
-import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
+import { HeroStatusCard } from '@/components/field/HeroStatusCard'
+import { TodayCard } from '@/components/field/TodayCard'
+import { MyTeamRow, type TeamMemberPlan } from '@/components/field/MyTeamRow'
+import { SchoolPickerSheet } from '@/components/field/SchoolPickerSheet'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { logTelemetry } from '@/lib/telemetry'
 import { todayGmt } from '@/lib/field/group-assignment'
 import { announceDataChanged, subscribeToDataChanges } from '@/lib/client/data-events'
-import { UNCONFIRMED_GRACE_MS } from '@/lib/field/exceptions'
 import { impliedSpeedKmh } from '@/lib/field/geo'
 import { resolveEventMs, shouldRetryArrivalDelivery } from '@/lib/field/event-time'
 import {
@@ -51,17 +57,12 @@ const FieldMap = dynamic(() => import('@/components/field/FieldMap'), {
   ),
 })
 
-/**
- * Mobile section heading: a small caps label with a hairline rule.
- * Gives the single-column phone layout rhythm instead of a flat pile of cards.
- */
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-2.5 px-0.5">
-      <span className="shrink-0 text-xs font-medium text-slate-500">{children}</span>
-      <span className="h-px flex-1 bg-[#161B2B]" aria-hidden="true" />
-    </div>
-  )
+/** Today's paper as mapped from the duty API for display in the Today card. */
+interface PaperAssignment {
+  title: string
+  timeRange: string
+  arriveBy: string
+  collectBy: string
 }
 
 interface FieldVenue {
@@ -101,22 +102,11 @@ interface FieldAssignmentState {
   } | null
 }
 
-interface PhotoRequestState {
-  id: string
-  officerId: string
-  reason: string
-  status: string
-  createdAt: string
-}
-
 const QUEUED_SOS_KEY = 'waec_mos_queued_sos'
 const QUEUED_ARRIVALS_KEY = 'waec_mos_queued_arrivals'
 
 export default function FieldPage() {
   const { isEnabled: flagEnabled } = useFeatureFlags()
-  // V1 lock: malpractice/daily reporting unlocks only when its flags go live.
-  const reportLocked =
-    !flagEnabled('malpractice_vault') && !flagEnabled('daily_summary_reports')
   const router = useRouter()
   const [session, setSession] = useState<SessionData | null>(null)
 
@@ -164,11 +154,9 @@ export default function FieldPage() {
   // UI States
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false)
   const [sosModalOpen, setSosModalOpen] = useState<boolean>(false)
-  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false)
   const [isOffline, setIsOffline] = useState<boolean>(false)
   const [queuedSosCount, setQueuedSosCount] = useState<number>(0)
   const [queuedArrivalCount, setQueuedArrivalCount] = useState<number>(0)
-  const [photoRequest, setPhotoRequest] = useState<PhotoRequestState | null>(null)
   const [nowTick, setNowTick] = useState<number>(() => Date.now())
   const [isDesktop, setIsDesktop] = useState<boolean>(true)
   const [deviceGpsActive, setDeviceGpsActive] = useState<boolean>(false)
@@ -579,29 +567,6 @@ export default function FieldPage() {
     }
   }, [fetchTeam, fetchAssignment, session?.userId])
 
-  // Rare on-request proof: HQ/leaders ask, the officer answers with one photo.
-  const fetchPhotoRequest = useCallback(async () => {
-    if (!session?.userId) return
-    try {
-      const res = await fetch('/api/field/photo-request', { credentials: 'include' })
-      if (!res.ok) return
-      const data = await res.json()
-      const pending = (Array.isArray(data.requests) ? data.requests : []).find(
-        (r: PhotoRequestState) => r.status === 'PENDING' && r.officerId === session.userId,
-      )
-      setPhotoRequest(pending || null)
-    } catch {
-      // Non-fatal — the normal evidence button still works.
-    }
-  }, [session?.userId])
-
-  useEffect(() => {
-    if (!session?.userId) return
-    void fetchPhotoRequest()
-    const timer = setInterval(() => void fetchPhotoRequest(), Math.max(refreshIntervalMs, 15000))
-    return () => clearInterval(timer)
-  }, [fetchPhotoRequest, refreshIntervalMs, session?.userId])
-
   // Set a school for yourself — or, as a group leader, for a teammate —
   // for the roster date being viewed (today or tomorrow).
   const handleSetSchool = useCallback(
@@ -637,101 +602,6 @@ export default function FieldPage() {
       }
     },
     [teamBusy, fetchAssignment, fetchTeam, showToast],
-  )
-
-  // Group leader: assign one school to the whole group for the viewed date.
-  const handleAssignAll = useCallback(
-    async (centerId: string, dateStr: string) => {
-      if (!centerId || teamBusy) return
-      setTeamBusy(true)
-      try {
-        const res = await fetch('/api/field/plan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ centerId, date: dateStr, all: true }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          showToast('error', data.error || 'Could not assign the whole group.')
-          return
-        }
-        showToast(
-          'success',
-          `Whole group assigned (${data.assigned ?? 'all'} officers).`,
-        )
-        announceDataChanged()
-        if (dateStr === todayGmt()) void fetchAssignment(true)
-        void fetchTeam()
-      } catch {
-        showToast('error', 'Connection error while assigning the group.')
-      } finally {
-        setTeamBusy(false)
-      }
-    },
-    [teamBusy, fetchAssignment, fetchTeam, showToast],
-  )
-
-  // A leader can record why a teammate has no GPS proof. HQ still sees it as
-  // unconfirmed until the officer taps "I'm here" or sends a photo.
-  const handleMarkPresent = useCallback(
-    async (officerId: string, reason: string) => {
-      if (teamBusy) return
-      setTeamBusy(true)
-      try {
-        const res = await fetch('/api/field/arrival', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ action: 'mark_present', officerId, reason }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          showToast('error', data.error || 'Could not mark present.')
-          return
-        }
-        showToast('success', 'Recorded with your name and reason. HQ will see it as unconfirmed.')
-        void fetchTeam()
-        void fetchAssignment(true)
-      } catch {
-        showToast('error', 'Connection error while recording attendance.')
-      } finally {
-        setTeamBusy(false)
-      }
-    },
-    [teamBusy, fetchTeam, fetchAssignment, showToast],
-  )
-
-  // Group leader's rare exception tool: ask one teammate for one photo.
-  const handleRequestPhoto = useCallback(
-    async (officerId: string, reason: string) => {
-      if (teamBusy) return
-      setTeamBusy(true)
-      try {
-        const res = await fetch('/api/field/photo-request', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ action: 'request', officerId, reason }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          showToast('error', data.error || 'Could not ask for the photo.')
-          return
-        }
-        showToast(
-          'success',
-          data.alreadyPending
-            ? 'That officer already has a photo request waiting.'
-            : 'Photo request sent. The officer will see it in their app.',
-        )
-      } catch {
-        showToast('error', 'Connection error while asking for the photo.')
-      } finally {
-        setTeamBusy(false)
-      }
-    },
-    [teamBusy, showToast],
   )
 
   // ---- Offline arrival queue -------------------------------------------------
@@ -1020,20 +890,6 @@ export default function FieldPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveCoords, activeVenue, distanceMeters, geofenceRadius, postArrival])
 
-  const statusCardState: StatusCardState = isCheckedIn
-    ? 'checked-in'
-    : !isAssignmentLoading && !activeVenue
-    ? 'unassigned'
-    : gpsStatus === 'denied'
-    ? 'gps-denied'
-    : gpsStatus === 'off'
-    ? 'gps-off'
-    : !liveCoords || gpsStatus === 'searching'
-    ? 'gps-searching'
-    : isInside
-    ? 'inside'
-    : 'outside'
-
   // Live Telemetry Heartbeat Ref (keeps interval stable across GPS ticks)
   const telemetryPayloadRef = useRef<{
     officerId: string
@@ -1092,149 +948,6 @@ export default function FieldPage() {
   }, [session?.userId, refreshIntervalMs, sendTelemetryHeartbeat])
 
   // Handle Duty Check-In (strictly persisted in Neon DB)
-  // ---- Photo evidence: capture → burn watermark → upload ----
-  const evidenceInputRef = useRef<HTMLInputElement>(null)
-  const [evidenceProof, setEvidenceProof] = useState<string | null>(null) // watermark text once stored
-  const [evidenceBusy, setEvidenceBusy] = useState(false)
-  const fulfillAfterUploadRef = useRef<string | null>(null)
-
-  const fulfillPhotoRequest = useCallback(async (requestId: string) => {
-    try {
-      const res = await fetch('/api/field/photo-request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ action: 'fulfill', requestId }),
-      })
-      if (!res.ok) return false
-      setPhotoRequest(null)
-      return true
-    } catch {
-      return false
-    }
-  }, [])
-
-  const handleEvidencePick = useCallback(
-    async (file: File | undefined) => {
-      if (!file || !session?.userId) return
-      setEvidenceBusy(true)
-      try {
-        const dataUrlIn = await new Promise<string>((resolve, reject) => {
-          const r = new FileReader()
-          r.onload = () => resolve(r.result as string)
-          r.onerror = () => reject(new Error('read failed'))
-          r.readAsDataURL(file)
-        })
-
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const i = new Image()
-          i.onload = () => resolve(i)
-          i.onerror = () => reject(new Error('bad image'))
-          i.src = dataUrlIn
-        })
-
-        // Downscale to a sensible proof size
-        const MAX_W = 1280
-        const scale = Math.min(1, MAX_W / img.width)
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.round(img.width * scale)
-        canvas.height = Math.round(img.height * scale)
-        const ctx = canvas.getContext('2d')
-        if (!ctx) throw new Error('no canvas')
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-
-        // Watermark block: dark translucent strip with two lines of text
-        const wmHeight = Math.max(54, Math.round(canvas.height * 0.075))
-        const y = canvas.height - wmHeight
-        ctx.fillStyle = 'rgba(8, 11, 19, 0.82)'
-        ctx.fillRect(0, y, canvas.width, wmHeight)
-        ctx.fillStyle = '#FBBF24'
-        ctx.fillRect(0, y, canvas.width, 3)
-
-        const now = new Date()
-        const dateStr = now.toLocaleDateString('en-GB', {
-          weekday: 'short',
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          timeZone: 'Africa/Accra',
-        })
-        const timeStr =
-          now.toLocaleTimeString('en-GB', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false,
-            timeZone: 'Africa/Accra',
-          }) + ' GMT'
-
-        const schoolLine = `${centerVenue}`
-        const locationLine = `${centerZone ? centerZone.replace(' Examination Zone', '') : ''}${
-          centerRegion ? `, ${centerRegion}` : ''
-        } · ${dateStr} · ${timeStr}`
-        const officerLine = `${officerName}${session.staffId ? ` (${session.staffId})` : ''}${
-          centerCode ? ` · Code ${centerCode}` : ''
-        }`
-
-        const pad = Math.round(canvas.width * 0.03)
-        ctx.textBaseline = 'alphabetic'
-        ctx.fillStyle = '#FFFFFF'
-        ctx.font = `700 ${Math.round(wmHeight * 0.32)}px Inter, system-ui, sans-serif`
-        ctx.fillText(schoolLine, pad, y + Math.round(wmHeight * 0.42), canvas.width - pad * 2)
-        ctx.fillStyle = 'rgba(255,255,255,0.92)'
-        ctx.font = `500 ${Math.round(wmHeight * 0.22)}px Inter, system-ui, sans-serif`
-        ctx.fillText(locationLine, pad, y + Math.round(wmHeight * 0.72), canvas.width - pad * 2)
-        ctx.fillStyle = 'rgba(255,255,255,0.72)'
-        ctx.font = `600 ${Math.round(wmHeight * 0.17)}px Inter, system-ui, sans-serif`
-        ctx.fillText(officerLine, pad, y + Math.round(wmHeight * 0.94), canvas.width - pad * 2)
-
-        const stamped = canvas.toDataURL('image/jpeg', 0.85)
-        const stampText = `${schoolLine} · ${locationLine} · ${officerLine}`
-
-        const res = await fetch('/api/field/evidence', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ dataUrl: stamped, watermark: stampText }),
-        })
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
-          showToast('error', data.error || 'Could not save the photo proof.')
-          return
-        }
-        setEvidenceProof(stampText)
-        const requestToFulfill = fulfillAfterUploadRef.current
-        fulfillAfterUploadRef.current = null
-        if (requestToFulfill) {
-          const sent = await fulfillPhotoRequest(requestToFulfill)
-          showToast(
-            sent ? 'success' : 'error',
-            sent
-              ? 'Photo proof sent to Regional Command.'
-              : 'Photo saved. Could not mark the request as answered — try again.',
-          )
-        } else {
-          showToast('success', 'Photo proof saved with watermark.')
-        }
-      } catch {
-        showToast('error', 'Could not process that photo. Try again.')
-      } finally {
-        setEvidenceBusy(false)
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      session,
-      centerVenue,
-      centerZone,
-      centerRegion,
-      centerCode,
-      officerName,
-      showToast,
-      fulfillPhotoRequest,
-    ],
-  )
-
   const handleCheckIn = async () => {
     if (!isInside || !session?.userId) return
     if (isOffline) {
@@ -1393,43 +1106,6 @@ export default function FieldPage() {
     setSosModalOpen(true)
   }
 
-  // Routine issue report — deliberately separate from the emergency SOS path.
-  const submitIncidentReport = useCallback(
-    async ({ category, description }: { category: string; description: string }) => {
-      const res = await fetch('/api/incidents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          description,
-          category,
-          severity: 'MEDIUM',
-          isSos: false,
-          centerCode,
-          centerName: centerVenue,
-          lat: effectiveUserLat,
-          lng: effectiveUserLng,
-          battery: batteryLevel,
-          distanceMeters,
-        }),
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || 'Could not send report.')
-      }
-      setReportModalOpen(false)
-      showToast('success', 'Report sent to Regional Command.')
-    },
-    [
-      batteryLevel,
-      centerCode,
-      centerVenue,
-      distanceMeters,
-      effectiveUserLat,
-      effectiveUserLng,
-      showToast,
-    ],
-  )
-
   // Strict DB-PIN-verified SOS Stand Down
   const handleStandDownSos = async (pin: string): Promise<{ ok: boolean; error?: string }> => {
     if (!session?.userId) return { ok: false, error: 'Active officer session required.' }
@@ -1493,389 +1169,487 @@ export default function FieldPage() {
   const paperAssignment: PaperAssignment | null = assignment.paper
   const todayTimeline: TimelineItem[] = assignment.timeline
 
-  const evidenceDock = (
-    <div className="w-full">
-      <input
-        ref={evidenceInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        aria-hidden="true"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          e.target.value = ''
-          if (f) void handleEvidencePick(f)
-        }}
+  // ── Home screen derivation (hero / today card / team row / dock) ──────────
+  const [selfPickerOpen, setSelfPickerOpen] = useState(false)
+  const [mapExpanded, setMapExpanded] = useState(false)
+  const [confirmDone, setConfirmDone] = useState(false)
+
+  const parseClockMinutes = (raw?: string | null): number | null => {
+    if (!raw) return null
+    const m = String(raw).match(/(\d{1,2}):(\d{2})/)
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null
+  }
+  const nowMinutes = new Date(nowTick).getHours() * 60 + new Date(nowTick).getMinutes()
+  const currentPaper =
+    assignment.papers.find((p) => {
+      const end = parseClockMinutes(p.endTime)
+      return end === null || end >= nowMinutes
+    }) || null
+  const paperEndMinutes = parseClockMinutes(currentPaper?.endTime)
+  const paperEnded = paperEndMinutes !== null && nowMinutes >= paperEndMinutes
+  const paperEndLabel =
+    paperEndMinutes !== null
+      ? `${String(Math.floor(paperEndMinutes / 60)).padStart(2, '0')}:${String(paperEndMinutes % 60).padStart(2, '0')}`
+      : null
+
+  const arrivedToday = Boolean(assignment.today?.arrival)
+  const departedToday = Boolean(assignment.today?.departure?.at)
+  const pendingArrival = assignment.today?.arrival || null
+
+  const distanceLabel =
+    distanceMeters === null
+      ? null
+      : distanceMeters >= 1000
+        ? `${(distanceMeters / 1000).toFixed(1)} km away`
+        : `${distanceMeters} m away`
+
+  type HeroKind =
+    | 'loading'
+    | 'enroute'
+    | 'arrived'
+    | 'onduty'
+    | 'finished'
+    | 'needshelp'
+    | 'noschool'
+  const heroKind: HeroKind = isAssignmentLoading
+    ? 'loading'
+    : isSosActive
+      ? 'needshelp'
+      : departedToday
+        ? 'finished'
+        : isCheckedIn
+          ? paperEnded
+            ? 'finished'
+            : 'onduty'
+          : !activeVenue
+            ? 'noschool'
+            : pendingArrival || isInside
+              ? 'arrived'
+              : 'enroute'
+
+  const teamHereCount = (teamMembers || []).filter((m) => Boolean(m.arrival)).length
+  const heroChips: string[] =
+    heroKind === 'onduty'
+      ? [
+          ...(paperEndLabel && !paperEnded ? [`Paper ends ${paperEndLabel}`] : []),
+          ...(teamMembers && teamMembers.length > 0
+            ? [`${teamHereCount} of ${teamMembers.length} team here`]
+            : []),
+        ]
+      : heroKind === 'arrived'
+        ? [
+            pendingArrival?.at
+              ? `Arrived ${new Date(pendingArrival.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' })}`
+              : 'You are at the centre',
+            ...(distanceMeters !== null ? [`${distanceLabel} from centre`] : []),
+          ]
+        : heroKind === 'enroute'
+          ? [
+              ...(distanceLabel ? [distanceLabel] : []),
+              ...(currentPaper?.startTime ? [`Be there by ${currentPaper.startTime}`] : []),
+            ]
+          : []
+
+  const heroSentence: string | null =
+    heroKind === 'noschool'
+      ? 'Your leader will choose one, or you can choose one yourself.'
+      : heroKind === 'enroute'
+        ? liveCoords
+          ? 'Head to your school now so you arrive on time.'
+          : 'Finding your location…'
+        : heroKind === 'arrived'
+          ? 'We noted your arrival. Tap “I’m here” to start your duty.'
+          : heroKind === 'onduty'
+            ? `Since ${checkInTimestamp ? checkInTimestamp.replace(/\s*GMT$/, '') : 'this morning'}`
+            : heroKind === 'finished'
+              ? 'You have finished for today. Thank you.'
+              : heroKind === 'needshelp'
+                ? 'Regional Command has your location. Stay where you are if it is safe.'
+                : null
+
+  const heroCard =
+    heroKind === 'loading' ? (
+      <div className="w-full space-y-3 rounded-2xl border border-[#1E273E] bg-[#0D1019] p-4" aria-label="Loading your day">
+        <div className="h-7 w-40 animate-pulse rounded-lg bg-white/10" />
+        <div className="h-4 w-64 max-w-full animate-pulse rounded-lg bg-white/10" />
+        <div className="flex gap-2 pt-1">
+          <div className="h-8 w-28 animate-pulse rounded-full bg-white/10" />
+          <div className="h-8 w-24 animate-pulse rounded-full bg-white/10" />
+        </div>
+      </div>
+    ) : (
+      <HeroStatusCard variant={heroKind} sentence={heroSentence} chips={heroChips} />
+    )
+
+  const keepOpenNote =
+    heroKind === 'enroute' && activeDetection !== 'native-background' ? (
+      <div
+        role="note"
+        className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-200"
+      >
+        <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+        Keep this page open so we can see you arrive.
+      </div>
+    ) : null
+
+  const planSourceLabel: string | null = (() => {
+    const plan = assignment.plan as
+      | { source?: string | null; assignedByRole?: string | null }
+      | null
+    if (!plan) return null
+    const role = (plan.assignedByRole || '').toUpperCase()
+    if (['ADMIN', 'SUPER_ADMIN', 'REGIONAL_COORD', 'SUPERVISOR'].includes(role)) {
+      return 'Assigned by HQ Admin'
+    }
+    if (plan.source === 'leader') return 'Chosen by your leader'
+    if (plan.source === 'officer') return 'Chosen by you'
+    return null
+  })()
+
+  const todayCard =
+    activeVenue || paperAssignment ? (
+      <TodayCard
+        schoolName={activeVenue?.name || 'No school chosen yet'}
+        sourceLabel={planSourceLabel}
+        paperName={paperAssignment?.title || null}
+        paperTimes={
+          paperAssignment
+            ? paperAssignment.timeRange.replace(/\s*GMT$/, '')
+            : null
+        }
+        onChange={() => setSelfPickerOpen(true)}
       />
+    ) : null
+
+  const tomorrowStr = (() => {
+    const d = new Date()
+    d.setUTCDate(d.getUTCDate() + 1)
+    return d.toISOString().slice(0, 10)
+  })()
+
+  const myTeamRow =
+    teamMembers && teamMembers.length > 0 ? (
+      <MyTeamRow
+        members={teamMembers}
+        groupName={teamMeta.groupName || session?.group}
+        regionName={teamMeta.regionName || session?.region}
+        rosterDate={rosterDate}
+        today={todayGmt()}
+        tomorrow={tomorrowStr}
+        onRosterDateChange={setRosterDate}
+      />
+    ) : null
+
+  const openDirections = () => {
+    if (!activeVenue) return
+    window.open(
+      `https://www.google.com/maps/dir/?api=1&destination=${activeVenue.lat},${activeVenue.lng}`,
+      '_blank',
+    )
+  }
+
+  const primaryAction = (() => {
+    const base =
+      'flex h-[60px] w-full items-center justify-center gap-2 rounded-2xl text-base font-semibold transition select-none'
+    if (isAssignmentLoading) {
+      return (
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          className={`${base} cursor-not-allowed border border-dashed border-[#283556] bg-[#0D111D]/80 text-slate-400`}
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          Loading your day…
+        </button>
+      )
+    }
+    if (!activeVenue) {
+      return (
+        <button
+          type="button"
+          onClick={() => setSelfPickerOpen(true)}
+          className={`${base} cursor-pointer bg-[#3B57F0] text-white shadow-lg shadow-[#3B57F0]/30 hover:bg-[#314BD6] active:scale-[0.99]`}
+        >
+          <MapPin className="size-5" aria-hidden="true" />
+          Choose my school
+        </button>
+      )
+    }
+    if (!liveCoords) {
+      return (
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          className={`${base} cursor-not-allowed border border-dashed border-[#283556] bg-[#0D111D]/80 text-slate-400`}
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          Finding your location…
+        </button>
+      )
+    }
+    if (departedToday) {
+      return (
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          className={`${base} cursor-not-allowed border border-dashed border-[#283556] bg-[#0D111D]/80 text-slate-400`}
+        >
+          You&apos;re done for today
+        </button>
+      )
+    }
+    if (isCheckedIn) {
+      if (confirmDone) {
+        return (
+          <div className="flex w-full items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDone(false)
+                void handleCheckOut()
+              }}
+              className="h-[60px] flex-1 rounded-2xl bg-rose-600 text-base font-semibold text-white cursor-pointer hover:bg-rose-500"
+            >
+              Yes, I&apos;m done
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDone(false)}
+              className="h-[60px] rounded-2xl border border-[#2A3048] bg-[#12192A] px-5 text-base font-semibold text-slate-200 cursor-pointer"
+            >
+              Back
+            </button>
+          </div>
+        )
+      }
+      if (paperEndLabel && !paperEnded) {
+        return (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className={`${base} cursor-not-allowed border border-dashed border-[#283556] bg-[#0D111D]/80 text-slate-400 flex-col !gap-0.5 py-1.5`}
+          >
+            <span className="leading-tight">I&apos;m done</span>
+            <span className="text-sm font-medium leading-tight text-slate-500">
+              I&apos;m done opens when the paper ends ({paperEndLabel})
+            </span>
+          </button>
+        )
+      }
+      return (
+        <button
+          type="button"
+          onClick={() => setConfirmDone(true)}
+          className={`${base} cursor-pointer border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15 active:scale-[0.99]`}
+        >
+          <Check className="size-5" aria-hidden="true" />
+          I&apos;m done
+        </button>
+      )
+    }
+    if (pendingArrival || isInside) {
+      return (
+        <button
+          type="button"
+          onClick={() => void handleCheckIn()}
+          className={`${base} cursor-pointer bg-[#3B57F0] text-white shadow-lg shadow-[#3B57F0]/30 hover:bg-[#314BD6] active:scale-[0.99]`}
+        >
+          I&apos;m here
+          <Check className="size-5" aria-hidden="true" />
+        </button>
+      )
+    }
+    return (
       <button
         type="button"
-        disabled={evidenceBusy}
-        onClick={() => evidenceInputRef.current?.click()}
-        className="w-full h-12 flex items-center justify-center gap-2 rounded-2xl bg-[#161B2E] hover:bg-[#20283F] border border-[#22263C] text-slate-200 hover:text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-60"
-        title="Take a photo of the school with the official watermark burned in"
+        onClick={openDirections}
+        className={`${base} cursor-pointer bg-[#3B57F0] text-white shadow-lg shadow-[#3B57F0]/30 hover:bg-[#314BD6] active:scale-[0.99]`}
       >
-        {evidenceBusy ? (
-          <>
-            <span
-              className="size-4 border-2 border-slate-400 border-t-white rounded-full animate-spin"
-              aria-hidden
-            />
-            <span>Saving photo…</span>
-          </>
-        ) : (
-          <>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-            <span>{evidenceProof ? 'Replace photo proof' : 'Take photo proof'}</span>
-          </>
-        )}
+        <Navigation className="size-5" aria-hidden="true" />
+        Get directions
       </button>
-      {evidenceProof && (
-        <p className="mt-1 text-xs text-emerald-400 flex items-center gap-1">
-          <span aria-hidden>✓</span> Evidence saved — watermarked with school, time &amp; date
-        </p>
+    )
+  })()
+
+  const selfPicker = (
+    <SchoolPickerSheet
+      open={selfPickerOpen}
+      title="Choose my school"
+      subtitle={session?.region ? `For today · ${session.region}` : 'For today'}
+      centers={centerOptions}
+      defaultRegion={session?.region || undefined}
+      busy={teamBusy}
+      onClose={() => setSelfPickerOpen(false)}
+      onPick={(centerId) => {
+        setSelfPickerOpen(false)
+        if (session?.userId) void handleSetSchool(session.userId, centerId, todayGmt())
+      }}
+    />
+  )
+
+  const mapCardMobile = activeVenue ? (
+    <div className="relative h-[146px] w-full shrink-0 overflow-hidden rounded-2xl">
+      <FieldMap
+        centerName={centerVenue}
+        centerCode={centerCode}
+        centerLat={activeVenue.lat}
+        centerLng={activeVenue.lng}
+        radiusMeters={geofenceRadius}
+        isInside={isInside}
+        distanceMeters={distanceMeters}
+        userLat={effectiveUserLat}
+        userLng={effectiveUserLng}
+        hideCenterLabel
+        onExpand={() => setMapExpanded(true)}
+      />
+    </div>
+  ) : (
+    <div className="flex h-[146px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-[#1A2035] bg-[#0C101A] p-6 text-center">
+      {isAssignmentLoading ? (
+        <div className="h-full w-full animate-pulse rounded-xl bg-white/5" aria-label="Loading map" />
+      ) : (
+        <>
+          <Building2 className="size-7 text-slate-500" aria-hidden="true" />
+          <p className="text-sm font-semibold text-slate-300">No school chosen yet</p>
+          <p className="text-sm text-slate-500">Choose your school below to see it here.</p>
+        </>
       )}
     </div>
   )
 
-  // Honest empty state when nothing is on today — say what's next, in plain words.
-  const emptyDutyCard =
-    !isAssignmentLoading && !paperAssignment ? (
-      <div className="w-full rounded-2xl border border-[#1C2337] bg-[#0F121E] p-4 text-center select-none">
-        <Building2 className="size-6 text-slate-500 mx-auto mb-1.5" />
-        <p className="text-xs font-semibold text-slate-200">No paper deployed for today</p>
-        <p className="text-xs text-slate-500 mt-1 leading-snug">
-          {assignment.isDeployed
-            ? assignment.seriesName
-              ? `You're deployed to ${assignment.seriesName}.`
-              : "You're deployed this series."
-            : 'You are not deployed to an exam centre yet.'}
-        </p>
-        {assignment.nextPaper ? (
-          <p className="text-xs text-slate-400 mt-2 tabular-nums">
-            Next up:{' '}
-            <span className="text-slate-200 font-semibold">
-              {new Date(`${assignment.nextPaper.date}T00:00:00Z`).toLocaleDateString('en-GB', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-              })}
-              {' · '}
-              {assignment.nextPaper.paperName}
-              {assignment.nextPaper.startTime ? ` · ${assignment.nextPaper.startTime}` : ''}
-            </span>
-          </p>
-        ) : null}
+  const expandedMap = mapExpanded && activeVenue && (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Full-screen map"
+      className="fixed inset-0 z-[80] flex flex-col bg-[#070913]"
+    >
+      <div className="flex h-16 shrink-0 items-center justify-between px-4">
+        <p className="truncate text-base font-semibold text-white">{centerVenue}</p>
+        <button
+          type="button"
+          onClick={() => setMapExpanded(false)}
+          aria-label="Close full-screen map"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white cursor-pointer"
+        >
+          <X className="size-5" aria-hidden="true" />
+        </button>
       </div>
-    ) : null
-
-  const todaySchoolCard = (
-    <TodaySchoolCard
-      selfOfficerId={session?.userId}
-      selfName={session?.name}
-      selfPlan={assignment.plan}
-      centerOptions={centerOptions}
-      members={teamMembers}
-      isLeader={teamMeta.isLeader || Boolean(session?.isGroupLeader)}
-      groupName={teamMeta.groupName || session?.group}
-      regionName={teamMeta.regionName || session?.region}
-      rosterDate={rosterDate}
-      onRosterDateChange={setRosterDate}
-      onSetSchool={handleSetSchool}
-      onAssignAll={handleAssignAll}
-      onMarkPresent={handleMarkPresent}
-      onRequestPhoto={handleRequestPhoto}
-      busy={teamBusy}
-    />
+      <div className="min-h-0 flex-1 px-4 pb-4">
+        <FieldMap
+          centerName={centerVenue}
+          centerCode={centerCode}
+          centerLat={activeVenue.lat}
+          centerLng={activeVenue.lng}
+          radiusMeters={geofenceRadius}
+          isInside={isInside}
+          distanceMeters={distanceMeters}
+          userLat={effectiveUserLat}
+          userLng={effectiveUserLng}
+        />
+      </div>
+    </div>
   )
 
-  const pendingArrival = assignment.today?.arrival
-  const pendingArrivalMs =
-    resolveEventMs(pendingArrival?.at, pendingArrival?.phoneTime) ?? Number.NaN
-  const unconfirmedMinutes =
-    pendingArrival && !Number.isNaN(pendingArrivalMs)
-      ? Math.max(0, Math.floor((nowTick - pendingArrivalMs) / 60_000))
-      : 0
-  // If the officer is already checked in, the arrival is considered confirmed;
-  // do not show the confirmation notice even if the 10-min grace period passed.
-  const isConfirmationOverdue =
-    Boolean(pendingArrival && !pendingArrival.confirmed && !isCheckedIn) &&
-    unconfirmedMinutes >= UNCONFIRMED_GRACE_MS / 60_000
-
-  const confirmationNotice =
-    pendingArrival && !pendingArrival.confirmed && !isCheckedIn ? (
-      <div
-        role="status"
-        className={`w-full rounded-xl border px-3.5 py-2.5 flex items-center gap-2 ${
-          isConfirmationOverdue
-            ? 'border-amber-500/60 bg-amber-500/15'
-            : 'border-amber-500/40 bg-amber-500/10'
-        }`}
-      >
-        <span className="size-2 rounded-full bg-amber-400 shrink-0" />
-        <span className="flex-1 leading-snug text-xs text-amber-200">
-          {isConfirmationOverdue ? (
-            <>
-              <strong>Please confirm now.</strong> We detected you at the centre{' '}
-              {unconfirmedMinutes} minutes ago and Regional Command has not seen your confirmation.
-            </>
-          ) : (
-            <>
-              We detected you at the centre. Tap <strong>I&apos;m here</strong> to confirm for
-              Regional Command.
-            </>
-          )}
-        </span>
-      </div>
-    ) : null
-
-  const detectionNote =
-    activeDetection === 'native-background' ? (
-      <p className="text-xs leading-snug text-slate-400 font-sans">
-        Your phone records location even while the app is in the background. Keep the &ldquo;WAEC
-        field tracking&rdquo; notification on.
-      </p>
-    ) : (
-      <p className="text-xs leading-snug text-slate-400 font-sans">
-        On the web, location is checked only while this page is open. It cannot see you when the
-        page is closed.
-      </p>
-    )
-
-  const photoRequestBanner = photoRequest ? (
-    <div
-      role="status"
-      className="w-full rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2.5 flex flex-col gap-2"
-    >
-      <div className="flex items-start gap-2">
-        <Camera className="size-4 text-sky-300 shrink-0 mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-sky-200">One photo requested</p>
-          <p className="text-xs leading-snug text-sky-100/85 mt-0.5">
-            {photoRequest.reason}. The photo will carry the school, date, time and your name.
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        disabled={evidenceBusy}
-        onClick={() => {
-          fulfillAfterUploadRef.current = photoRequest.id
-          evidenceInputRef.current?.click()
-        }}
-        className="h-11 w-full rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
-      >
-        {evidenceBusy ? 'Saving photo…' : 'Take the requested photo'}
-      </button>
-    </div>
-  ) : null
 
   return (
-    <div className="min-h-screen w-full bg-[#070913] text-zinc-100 flex flex-col font-sans select-none antialiased">
+    <div className="flex min-h-dvh w-full flex-col bg-[#070913] font-sans text-zinc-100 antialiased select-none">
       {/* App chrome — banners and header stay pinned while the officer scrolls */}
       <div className="sticky top-0 z-30 shrink-0">
-        {/* Offline Alert Banner */}
         <OfflineBanner isOffline={isOffline} queuedCount={queuedSosCount + queuedArrivalCount} />
 
         {deviceWarnings.length > 0 ? (
           <div
             role="status"
-            className="w-full border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs leading-snug text-amber-200 font-sans"
+            className="w-full border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm leading-snug text-amber-200"
           >
             <strong>Phone check:</strong> {deviceWarnings.join(' ')}
           </div>
         ) : null}
 
-        {/* Active SOS Beacon Banner (persisted across reloads until stood down or resolved) */}
         {isSosActive && (
-          <div className="w-full bg-red-600/20 border-b border-red-500/40 px-4 py-2 flex items-center justify-between text-xs text-red-200">
+          <div className="flex w-full items-center justify-between border-b border-red-500/40 bg-red-600/20 px-4 py-2 text-sm text-red-200">
             <div className="flex items-center gap-2 font-semibold">
-              <Radio className="size-4 text-red-400 shrink-0" />
+              <Radio className="size-4 shrink-0 text-red-400" aria-hidden="true" />
               <span>Help has been called — Regional Command has your location</span>
             </div>
             <button
               type="button"
               onClick={() => setSosModalOpen(true)}
-              className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+              className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-red-500 cursor-pointer"
             >
               View alert
             </button>
           </div>
         )}
 
-        {/* Main Field Header */}
         <FieldHeader
           session={session}
-          zoneName={centerZone}
-          batteryLevel={batteryLevel}
-          isGpsActive={deviceGpsActive}
+          gpsState={
+            gpsStatus === 'active' && liveCoords
+              ? 'good'
+              : gpsStatus === 'denied' || gpsStatus === 'off'
+                ? 'off'
+                : 'searching'
+          }
           onOpenProfile={() => setShowProfileModal(true)}
-          onLogout={handleLogout}
         />
-      </div>
 
-      {/* Floating Feedback Toast */}
-      {fieldFeedback && (
-        <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[600] flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-lg max-w-[92vw] ${
-            fieldFeedback.type === 'error'
-              ? 'border-rose-500/40 bg-[#1A0D12]/95 text-rose-300'
-              : 'border-emerald-500/35 bg-[#0C1814]/95 text-emerald-300'
-          }`}
-        >
-          {fieldFeedback.type === 'error' ? (
-            <AlertTriangle className="size-4 shrink-0 text-rose-400" />
-          ) : (
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
-          )}
-          <span>{fieldFeedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFieldFeedback(null)}
-            className="ml-1 text-slate-400 hover:text-white cursor-pointer"
-            aria-label="Dismiss notification"
+        {fieldFeedback && (
+          <div
+            role="status"
+            className={`flex items-center gap-2 border-b px-4 py-2.5 text-sm font-medium ${
+              fieldFeedback.type === 'error'
+                ? 'border-rose-500/40 bg-[#1A0D12] text-rose-200'
+                : 'border-emerald-500/35 bg-[#0C1814] text-emerald-200'
+            }`}
           >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* --- RESPONSIVE LAYOUT CONTAINER --- */}
-      {/* ============================================================ */}
-
-      {/* 1. MOBILE VIEWPORT (< 1024px): single column with native-app rhythm */}
-      <div className="flex-1 lg:hidden w-full">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pt-4 pb-[calc(11rem_+_env(safe-area-inset-bottom))]">
-          {/* Hero map */}
-          <div className="relative h-[300px] w-full shrink-0">
-            {!isDesktop && activeVenue ? (
-              <FieldMap
-                centerName={centerVenue}
-                centerCode={centerCode}
-                centerLat={activeVenue.lat}
-                centerLng={activeVenue.lng}
-                radiusMeters={geofenceRadius}
-                isInside={isInside}
-                distanceMeters={distanceMeters}
-                userLat={effectiveUserLat}
-                userLng={effectiveUserLng}
-              />
+            {fieldFeedback.type === 'error' ? (
+              <AlertTriangle className="size-4 shrink-0 text-rose-400" aria-hidden="true" />
             ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-2 rounded-2xl border border-[#1A2035] bg-[#0C101A] p-6 text-center">
-                <Building2 className="size-7 text-slate-500" />
-                <div className="text-xs font-semibold text-slate-300">
-                  {isAssignmentLoading
-                    ? 'Loading assigned venue…'
-                    : 'No examination centre assigned yet'}
-                </div>
-              </div>
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-400" aria-hidden="true" />
             )}
+            <span className="min-w-0 flex-1">{fieldFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setFieldFeedback(null)}
+              className="shrink-0 text-slate-400 hover:text-white cursor-pointer"
+              aria-label="Dismiss notification"
+            >
+              <X className="size-4" />
+            </button>
           </div>
+        )}
+      </div>
 
-          {/* Check-in status */}
-          <section className="flex flex-col gap-2.5">
-            <SectionLabel>Check-in status</SectionLabel>
-            <StatusCard
-              state={statusCardState}
-              distanceMeters={distanceMeters ?? 0}
-              geofenceRadius={geofenceRadius}
-              checkInTime={checkInTimestamp || 'Just now'}
-              elapsedFormatted={formatTimer(shiftSeconds)}
-              onRetryGps={handleRetryGps}
-              onOpenLocationSettings={handleOpenPhoneLocationSettings}
-              onOpenAppSettings={handleOpenAppLocationSettings}
-            />
-            <div className="rounded-xl border border-[#161B2B] bg-[#0B0E18] px-3.5 py-2.5">
-              {detectionNote}
-            </div>
-          </section>
-
-          {/* Your centre */}
-          <section className="flex flex-col gap-2.5">
-            <SectionLabel>Your centre</SectionLabel>
-            <VenueCard
-              venueName={centerVenue}
-              venueCode={centerCode}
-              zoneName={centerZone}
-              regionName={centerRegion}
-            />
-            {todaySchoolCard}
-          </section>
-
-          {/* Today's duty */}
-          <section className="flex flex-col gap-2.5">
-            <SectionLabel>Today&apos;s duty</SectionLabel>
-            {isAssignmentLoading ? (
-              <div className="h-[88px] rounded-2xl border border-[#1C2337] bg-[#0F121E]" />
-            ) : (
-              emptyDutyCard ?? <PaperTiles assignment={paperAssignment} />
-            )}
-            {confirmationNotice}
-            {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
-              <button
-                type="button"
-                onClick={handleCheckIn}
-                className="h-12 w-full rounded-xl border border-white/10 bg-[#1E2B7B] text-sm font-semibold text-white transition hover:bg-[#28389E] cursor-pointer"
-              >
-                Confirm — I&apos;m here
-              </button>
-            )}
-            {evidenceDock}
-          </section>
-
-          {/* Schedule — the card carries its own expand header */}
-          {todayTimeline.length > 0 && <DayTimeline items={todayTimeline} collapsible={true} />}
-
-          <p className="px-2 text-center text-xs leading-snug text-slate-500 select-none">
-            In danger? Press and hold the red SOS button to call for help.
-          </p>
+      {/* ── MOBILE (<1024px): scrolling middle, fixed bottom dock ─────────── */}
+      <div className="min-h-0 flex-1 overflow-y-auto lg:hidden">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-3 px-4 pt-4 pb-[calc(10rem_+_env(safe-area-inset-bottom,0px))]">
+          {heroCard}
+          {keepOpenNote}
+          {mapCardMobile}
+          {todayCard}
+          {myTeamRow}
         </div>
       </div>
 
-      {/* Mobile action dock — the primary action never scrolls away */}
+      {/* Mobile dock — exactly two buttons: primary action + Hold for SOS */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#1A2035] bg-[#0A0D18] lg:hidden">
-        <div className="mx-auto w-full max-w-md px-4 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
-          <div className="flex items-center gap-2.5">
-            <div className="min-w-0 flex-1">
-              <CheckInButton
-                isInside={isInside && Boolean(activeVenue)}
-                distanceMeters={distanceMeters}
-                geofenceRadius={geofenceRadius}
-                isCheckedIn={isCheckedIn}
-                onCheckIn={handleCheckIn}
-                onCheckOut={handleCheckOut}
-              />
-            </div>
-            <div className="flex w-[92px] shrink-0">
-              <ReportButton
-                onOpenReport={() => setReportModalOpen(true)}
-                heightClass="h-[60px]"
-                locked={reportLocked}
-              />
-            </div>
-          </div>
+        <div className="mx-auto w-full max-w-md space-y-2.5 px-4 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom,0px))]">
+          {primaryAction}
+          {flagEnabled('sos_alerts') ? (
+            <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} />
+          ) : null}
         </div>
       </div>
 
-      {/* 2. DESKTOP VIEWPORT (>= 1024px): Two columns with 20px gap */}
-      <div className="hidden lg:flex flex-1 p-5 gap-5 max-w-7xl mx-auto w-full items-stretch min-h-[calc(100vh-64px)] pb-6">
-        {/* Left Column: Map Card extending down to match right panel */}
-        <div className="flex-1 min-h-[720px] xl:min-h-[760px] h-full relative flex flex-col self-stretch">
+      {/* ── DESKTOP (≥1024px): map left, panel right ───────────────────────── */}
+      <div className="hidden min-h-0 flex-1 gap-5 lg:flex w-full max-w-7xl mx-auto p-5">
+        <div className="relative flex min-w-0 flex-1 flex-col">
           {isDesktop && activeVenue ? (
             <FieldMap
               centerName={centerVenue}
@@ -1887,99 +1661,38 @@ export default function FieldPage() {
               distanceMeters={distanceMeters}
               userLat={effectiveUserLat}
               userLng={effectiveUserLng}
+              onExpand={() => setMapExpanded(true)}
             />
           ) : isDesktop ? (
-            <div className="size-full min-h-[330px] flex-1 rounded-2xl border border-[#1A2035] bg-[#0C101A] flex flex-col items-center justify-center p-8 text-center gap-3">
-              <Building2 className="size-10 text-slate-500" />
-              <div className="text-sm font-semibold text-slate-200">
-                {isAssignmentLoading
-                  ? 'Loading your duty assignment…'
-                  : 'No examination centre assigned'}
-              </div>
-              <p className="text-xs text-slate-400 max-w-sm">
-                Contact Regional Command to assign you an examination centre and paper timetable.
+            <div className="flex size-full min-h-[330px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-[#1A2035] bg-[#0C101A] p-8 text-center">
+              <Building2 className="size-10 text-slate-500" aria-hidden="true" />
+              <p className="text-base font-semibold text-slate-200">
+                {isAssignmentLoading ? 'Loading your duty assignment…' : 'No school chosen yet'}
+              </p>
+              <p className="max-w-sm text-sm text-slate-400">
+                Your leader will choose one, or you can choose one yourself.
               </p>
             </div>
           ) : null}
         </div>
 
-        {/* Right Column: 460px panel with action dock pinned to bottom */}
-        <div className="w-[460px] flex flex-col justify-between space-y-3.5 self-stretch shrink-0">
-          <div className="space-y-3.5">
-            {/* Status Card */}
-            <StatusCard
-              state={statusCardState}
-              distanceMeters={distanceMeters ?? 0}
-              geofenceRadius={geofenceRadius}
-              checkInTime={checkInTimestamp || 'Just now'}
-              elapsedFormatted={formatTimer(shiftSeconds)}
-              onRetryGps={handleRetryGps}
-              onOpenLocationSettings={handleOpenPhoneLocationSettings}
-              onOpenAppSettings={handleOpenAppLocationSettings}
-            />
-            {detectionNote}
-
-            {/* Venue Card */}
-            <VenueCard
-              venueName={centerVenue}
-              venueCode={centerCode}
-              zoneName={centerZone}
-              regionName={centerRegion}
-            />
-
-            {todaySchoolCard}
-
-            {/* Paper / Arrive Tiles */}
-            {emptyDutyCard ?? <PaperTiles assignment={paperAssignment} />}
-
-            {/* Today Timeline */}
-            {todayTimeline.length > 0 && <DayTimeline items={todayTimeline} />}
-          </div>
-
-          {/* Action Dock (Pinned to panel bottom) */}
-          <div className="space-y-2.5 pt-2">
-            {confirmationNotice}
-            {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
-              <button
-                type="button"
-                onClick={handleCheckIn}
-                className="w-full h-11 rounded-xl bg-[#1E2B7B] hover:bg-[#28389E] text-xs font-semibold text-white transition cursor-pointer border border-white/10"
-              >
-                Confirm — I&apos;m here
-              </button>
-            )}
-            <CheckInButton
-              isInside={isInside && Boolean(activeVenue)}
-              distanceMeters={distanceMeters}
-              geofenceRadius={geofenceRadius}
-              isCheckedIn={isCheckedIn}
-              onCheckIn={handleCheckIn}
-              onCheckOut={handleCheckOut}
-            />
-
-            {evidenceDock}
-
+        <div className="flex w-[460px] shrink-0 flex-col gap-3.5 self-stretch overflow-y-auto">
+          {heroCard}
+          {keepOpenNote}
+          {todayCard}
+          {myTeamRow}
+          {todayTimeline.length > 0 && <DayTimeline items={todayTimeline} />}
+          <div className="mt-auto space-y-2.5 pt-2">
+            {primaryAction}
             {flagEnabled('sos_alerts') ? (
-              <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
+              <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} />
             ) : null}
-
-            <ReportButton
-              onOpenReport={() => setReportModalOpen(true)}
-              locked={reportLocked}
-            />
-
-            <p className="text-xs text-slate-500 text-center select-none pt-1">
-              Keyboard: focus SOS and hold Space for 1 second.
-            </p>
           </div>
         </div>
       </div>
 
-      {/* Emergency trigger — always reachable in the phone thumb zone */}
-      {flagEnabled('sos_alerts') ? (
-        <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="floating" />
-      ) : null}
+      {selfPicker}
+      {expandedMap}
 
       {/* Emergency SOS confirmation / stand-down */}
       <EmergencySosModal
@@ -2003,15 +1716,6 @@ export default function FieldPage() {
         batteryLevel={typeof batteryLevel === 'number' ? `${batteryLevel}%` : '--%'}
         onDispatchSos={dispatchSosIncident}
         onStandDown={handleStandDownSos}
-      />
-
-      {/* Routine issues — kept separate from the emergency path */}
-      <IncidentReportSheet
-        isOpen={reportModalOpen}
-        onClose={() => setReportModalOpen(false)}
-        onSubmit={submitIncidentReport}
-        centerName={centerVenue}
-        isOffline={isOffline}
       />
 
       {/* Officer Profile Modal */}

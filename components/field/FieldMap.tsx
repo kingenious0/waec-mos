@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
-import { MapPin, Crosshair } from 'lucide-react'
+import { MapPin, Crosshair, Expand } from 'lucide-react'
 
 type MapMode = 'map' | 'satellite'
 
@@ -16,6 +16,10 @@ interface FieldMapProps {
   distanceMeters?: number | null
   userLat?: number
   userLng?: number
+  /** Compact home card: hide the centre-name label (school named once, in Today card). */
+  hideCenterLabel?: boolean
+  /** When set, an expand button opens the full-screen map. */
+  onExpand?: () => void
 }
 
 export default function FieldMap({
@@ -28,6 +32,8 @@ export default function FieldMap({
   distanceMeters = null,
   userLat,
   userLng,
+  hideCenterLabel = false,
+  onExpand,
 }: FieldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<any>(null)
@@ -216,13 +222,15 @@ export default function FieldMap({
   return (
     <div className="relative w-full h-full flex-1 rounded-2xl overflow-hidden border border-[#1A2035] bg-[#E3E7EC] select-none shadow-inner">
       <div ref={containerRef} className="absolute inset-0 z-0 w-full h-full" />
-      <div className="absolute top-3 left-3 z-[400] flex max-w-[calc(100%_-_1.5rem)] items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B0F1A]/90 border border-[#1E273E] text-xs font-semibold text-white shadow-lg ">
-        <MapPin className="size-3.5 text-[#F6D300] shrink-0" />
-        <span className="min-w-0 truncate">{centerName}</span>
-        <span className="shrink-0 text-xs font-medium text-[#F6D300] bg-[#1A2035] px-1.5 py-0.5 rounded border border-[#27324B] tabular-nums">
-          {centerCode}
-        </span>
-      </div>
+      {!hideCenterLabel && (
+        <div className="absolute top-3 left-3 z-[400] flex max-w-[calc(100%_-_1.5rem)] items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B0F1A]/90 border border-[#1E273E] text-xs font-semibold text-white shadow-lg ">
+          <MapPin className="size-3.5 text-[#F6D300] shrink-0" />
+          <span className="min-w-0 truncate">{centerName}</span>
+          <span className="shrink-0 text-xs font-medium text-[#F6D300] bg-[#1A2035] px-1.5 py-0.5 rounded border border-[#27324B] tabular-nums">
+            {centerCode}
+          </span>
+        </div>
+      )}
       <div className="absolute bottom-3 left-3 z-[400] flex max-w-[calc(100%_-_4.5rem)] items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B0F1A]/90 border border-[#1E273E] text-xs font-semibold text-white shadow-lg tabular-nums">
         <span
           className={`size-2 rounded-full shrink-0 ${
@@ -257,15 +265,28 @@ export default function FieldMap({
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={handleRecenter}
-        aria-label="Recenter map on venue and officer"
-        title="Recenter"
-        className="absolute bottom-3 right-3 z-[400] size-10 rounded-full bg-[#0B0F1A]/90 border border-[#1E273E] flex items-center justify-center text-[#F6D300] hover:text-white shadow-lg transition cursor-pointer"
-      >
-        <Crosshair className="size-5" />
-      </button>
+      <div className="absolute bottom-3 right-3 z-[400] flex flex-col gap-2">
+        {onExpand && (
+          <button
+            type="button"
+            onClick={onExpand}
+            aria-label="Expand map to full screen"
+            title="Expand map"
+            className="flex size-10 items-center justify-center rounded-full bg-[#0B0F1A]/90 border border-[#1E273E] text-white hover:text-[#F6D300] shadow-lg transition cursor-pointer"
+          >
+            <Expand className="size-5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleRecenter}
+          aria-label="Recenter map on venue and officer"
+          title="Recenter"
+          className="flex size-10 items-center justify-center rounded-full bg-[#0B0F1A]/90 border border-[#1E273E] text-[#F6D300] hover:text-white shadow-lg transition cursor-pointer"
+        >
+          <Crosshair className="size-5" />
+        </button>
+      </div>
     </div>
   )
 }

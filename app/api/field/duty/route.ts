@@ -5,6 +5,9 @@ import { parseGeofenceRadiusMeters } from '@/lib/settings-utils'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
 import { loadOfficerGroup } from '@/lib/field/groups'
 import { desc, eq, or, asc, sql, inArray, and } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+
+const assigner = alias(schema.user, 'assigner')
 
 export const dynamic = 'force-dynamic'
 
@@ -133,14 +136,18 @@ export async function GET(request: Request) {
         centerId: schema.dailySchoolAssignments.centerId,
         source: schema.dailySchoolAssignments.source,
         assignedBy: schema.dailySchoolAssignments.assignedBy,
+        assignedByRole: assigner.role,
+        assignedByName: assigner.name,
         groupId: schema.dailySchoolAssignments.groupId,
       })
       .from(schema.dailySchoolAssignments)
+      .leftJoin(assigner, eq(assigner.id, schema.dailySchoolAssignments.assignedBy))
       .where(and(eq(schema.dailySchoolAssignments.officerId, officerId), eq(schema.dailySchoolAssignments.date, todayStr)))
       .limit(1)
     const planRow = planRows[0]
     const planCenterId = planRow?.centerId || null
     const planSource = planRow?.source || null
+    const planAssignedByRole = planRow?.assignedByRole || null
 
     // Resolve the officer's group to the canonical field_groups.id — never compare
     // a group id with the human-readable "Group 1" label. Region breaks ties when
@@ -341,7 +348,11 @@ export async function GET(request: Request) {
         ? { name: officerGroup.name, region: officerGroup.regionName }
         : null,
       plan: effectivePlanCenterId
-        ? { centerId: effectivePlanCenterId, source: groupCenterId ? 'leader' : planSource }
+        ? {
+            centerId: effectivePlanCenterId,
+            source: groupCenterId ? 'leader' : planSource,
+            assignedByRole: groupCenterId ? null : planAssignedByRole,
+          }
         : null,
       papers,
       timeline: buildTimeline(papers),
