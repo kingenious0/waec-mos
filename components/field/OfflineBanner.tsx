@@ -15,17 +15,15 @@ export function OfflineBanner({ isOffline, queuedCount = 0 }: OfflineBannerProps
     <div
       role="status"
       aria-live="polite"
-      className="w-full bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex items-center justify-between gap-2 text-sm text-amber-200 select-none animate-in fade-in"
+      className="w-full bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 flex items-center justify-between text-xs text-amber-200 select-none animate-in fade-in"
     >
       <div className="flex items-center gap-2">
         <WifiOff className="size-4 text-amber-400 shrink-0" />
-        <span className="font-medium">
-          No signal. We saved it. We&apos;ll send it when you&apos;re back online.
-        </span>
+        <span className="font-medium">Offline Mode — Live updates paused.</span>
       </div>
       {queuedCount > 0 && (
-        <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-sm font-medium text-amber-300 tabular-nums">
-          {queuedCount} queued
+        <span className="text-xs font-medium text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-500/30">
+          {queuedCount} queued action{queuedCount > 1 ? 's' : ''}
         </span>
       )}
     </div>
