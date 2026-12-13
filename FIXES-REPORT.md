@@ -355,3 +355,6 @@ Adapted to the actual stack (Drizzle/Postgres on Neon + custom auth; no Supabase
 
 - REVERT (9b1c53b): field officer home-screen rebuild (25e9317) and its follow-up (85dd2b5) reverted at owner request — previous design restored byte-identical (diff vs ce11441 empty for app/field, components/field, sos, tests). Kept only the duty API fix from 85dd2b5 (confirmed arrival counts as checked-in for plan-only officers), re-applied on the restored route. Gates: tsc clean, 104/104, build green. Localhost dev server serves restored UI at http://localhost:3000/field.
 
+
+- Inspection system shipped (e5282a3): verbal dispatch, inspection_visits snapshots, live-photo check-in, paper matching w/ weekend rule, single-ADMIN lock (DB partial index + app guard), groups unified on group_id (3-4 enforced, transfer + move endpoints w/ movement audit), History & Audit tab (filter/export CSV/JSON/PDF + movement log), officer My History, cycle archive & reset in Admin Settings (+cycleType), centre drill-down Region->District->School, standalone technical institutes excluded (rule matched only J.A. Kufuor STEM Technical School in current data; all Senior High/Technical retained). Gates: tsc clean, 101/101 tests (12 files), build green. Prod smoke pending deployment confirmation.
+
