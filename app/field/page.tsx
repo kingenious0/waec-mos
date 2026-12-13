@@ -18,9 +18,10 @@ import { ReportButton } from '@/components/field/ReportButton'
 import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
 import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
-import { isFeatureEnabled } from '@/lib/features'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { logTelemetry } from '@/lib/telemetry'
+import { todayGmt } from '@/lib/field/group-assignment'
+import { announceDataChanged, subscribeToDataChanges } from '@/lib/client/data-events'
 import { UNCONFIRMED_GRACE_MS } from '@/lib/field/exceptions'
 import { impliedSpeedKmh } from '@/lib/field/geo'
 import { resolveEventMs, shouldRetryArrivalDelivery } from '@/lib/field/event-time'
@@ -113,6 +114,9 @@ const QUEUED_ARRIVALS_KEY = 'waec_mos_queued_arrivals'
 
 export default function FieldPage() {
   const { isEnabled: flagEnabled } = useFeatureFlags()
+  // V1 lock: malpractice/daily reporting unlocks only when its flags go live.
+  const reportLocked =
+    !flagEnabled('malpractice_vault') && !flagEnabled('daily_summary_reports')
   const router = useRouter()
   const [session, setSession] = useState<SessionData | null>(null)
 
@@ -145,9 +149,17 @@ export default function FieldPage() {
   const [shiftSeconds, setShiftSeconds] = useState<number>(0)
   const [isSosActive, setIsSosActive] = useState<boolean>(false)
   const [refreshIntervalMs, setRefreshIntervalMs] = useState<number>(10000)
-  const [centerOptions, setCenterOptions] = useState<{ id: string; name: string }[]>([])
+  const [centerOptions, setCenterOptions] = useState<
+    { id: string; name: string; code?: string | null; region?: string | null }[]
+  >([])
   const [teamMembers, setTeamMembers] = useState<TeamMemberPlan[] | null>(null)
   const [teamBusy, setTeamBusy] = useState<boolean>(false)
+  const [rosterDate, setRosterDate] = useState<string>(() => todayGmt())
+  const [teamMeta, setTeamMeta] = useState<{
+    isLeader: boolean
+    groupName: string | null
+    regionName: string | null
+  }>({ isLeader: false, groupName: null, regionName: null })
 
   // UI States
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false)
@@ -509,43 +521,63 @@ export default function FieldPage() {
       const res = await fetch('/api/centers')
       if (!res.ok) return
       const data = await res.json()
-      const all: { id: string; name: string; region?: string | null }[] = Array.isArray(
-        data.centers,
-      )
-        ? data.centers.map((c: any) => ({
-            id: c.id,
-            name: c.name,
-            region: c.regionName || null,
-          }))
-        : []
-      // Keep the picker to this officer's region when we know it. If the region
-      // is unknown (or has no centres yet), show every registered centre so a
-      // newly deployed officer is never locked out.
-      const region = session?.region
-      const scoped = region ? all.filter((c) => c.region === region) : all
-      setCenterOptions((scoped.length > 0 ? scoped : all).map(({ id, name }) => ({ id, name })))
+      const all: { id: string; name: string; code?: string | null; region?: string | null }[] =
+        Array.isArray(data.centers)
+          ? data.centers.map((c: any) => ({
+              id: c.id,
+              name: c.name,
+              code: c.code || null,
+              region: c.regionName || null,
+            }))
+          : []
+      // The picker itself filters by the group's region (with a show-all
+      // toggle), so keep every centre here and let the sheet scope the list.
+      setCenterOptions(all)
     } catch {
       // Leave the picker hidden — the venue card still shows the assigned school.
     }
   }, [session?.region])
 
   // Group board — a leader sees the whole group; an officer sees just themself.
+  // Date-aware so the roster's Today/Tomorrow toggle previews tomorrow's plan.
   const fetchTeam = useCallback(async () => {
     if (!session?.userId) return
     try {
-      const res = await fetch('/api/field/team', { credentials: 'include' })
+      const res = await fetch(`/api/field/team?date=${encodeURIComponent(rosterDate)}`, {
+        credentials: 'include',
+      })
       if (!res.ok) return
       const data = await res.json()
       if (Array.isArray(data.members)) setTeamMembers(data.members as TeamMemberPlan[])
+      setTeamMeta({
+        isLeader: Boolean(data.isLeader),
+        groupName: data.groupName || null,
+        regionName: data.regionName || null,
+      })
     } catch {
       // Non-fatal — the card falls back to the officer's own plan.
     }
-  }, [session?.userId])
+  }, [session?.userId, rosterDate])
 
   useEffect(() => {
     void fetchCenters()
     void fetchTeam()
   }, [fetchCenters, fetchTeam])
+
+  // Live sync (no Supabase Realtime in this stack): poll the roster and
+  // refetch instantly when any screen announces a data change.
+  useEffect(() => {
+    if (!session?.userId) return
+    const timer = setInterval(() => void fetchTeam(), 30000)
+    const unsubscribe = subscribeToDataChanges(() => {
+      void fetchTeam()
+      void fetchAssignment(true)
+    })
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
+    }
+  }, [fetchTeam, fetchAssignment, session?.userId])
 
   // Rare on-request proof: HQ/leaders ask, the officer answers with one photo.
   const fetchPhotoRequest = useCallback(async () => {
@@ -570,9 +602,46 @@ export default function FieldPage() {
     return () => clearInterval(timer)
   }, [fetchPhotoRequest, refreshIntervalMs, session?.userId])
 
-  // Set today's school for yourself — or, as a group leader, for a teammate.
+  // Set a school for yourself — or, as a group leader, for a teammate —
+  // for the roster date being viewed (today or tomorrow).
   const handleSetSchool = useCallback(
-    async (officerId: string, centerId: string) => {
+    async (officerId: string, centerId: string, dateStr?: string) => {
+      if (!centerId || teamBusy) return
+      setTeamBusy(true)
+      const targetDate = dateStr || todayGmt()
+      try {
+        const res = await fetch('/api/field/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ officerId, centerId, date: targetDate }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          showToast('error', data.error || 'Could not save the school.')
+          return
+        }
+        showToast(
+          'success',
+          targetDate === todayGmt()
+            ? 'School saved. Check-in now uses this centre.'
+            : 'School saved for tomorrow.',
+        )
+        announceDataChanged()
+        if (targetDate === todayGmt()) void fetchAssignment(true)
+        void fetchTeam()
+      } catch {
+        showToast('error', 'Connection error while saving the school.')
+      } finally {
+        setTeamBusy(false)
+      }
+    },
+    [teamBusy, fetchAssignment, fetchTeam, showToast],
+  )
+
+  // Group leader: assign one school to the whole group for the viewed date.
+  const handleAssignAll = useCallback(
+    async (centerId: string, dateStr: string) => {
       if (!centerId || teamBusy) return
       setTeamBusy(true)
       try {
@@ -580,18 +649,22 @@ export default function FieldPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ officerId, centerId }),
+          body: JSON.stringify({ centerId, date: dateStr, all: true }),
         })
         const data = await res.json().catch(() => ({}))
         if (!res.ok) {
-          showToast('error', data.error || 'Could not save today’s school.')
+          showToast('error', data.error || 'Could not assign the whole group.')
           return
         }
-        showToast('success', 'Today’s school saved. Check-in now uses this centre.')
-        void fetchAssignment(true)
+        showToast(
+          'success',
+          `Whole group assigned (${data.assigned ?? 'all'} officers).`,
+        )
+        announceDataChanged()
+        if (dateStr === todayGmt()) void fetchAssignment(true)
         void fetchTeam()
       } catch {
-        showToast('error', 'Connection error while saving today’s school.')
+        showToast('error', 'Connection error while assigning the group.')
       } finally {
         setTeamBusy(false)
       }
@@ -1516,7 +1589,13 @@ export default function FieldPage() {
       selfPlan={assignment.plan}
       centerOptions={centerOptions}
       members={teamMembers}
+      isLeader={teamMeta.isLeader || Boolean(session?.isGroupLeader)}
+      groupName={teamMeta.groupName || session?.group}
+      regionName={teamMeta.regionName || session?.region}
+      rosterDate={rosterDate}
+      onRosterDateChange={setRosterDate}
       onSetSchool={handleSetSchool}
+      onAssignAll={handleAssignAll}
       onMarkPresent={handleMarkPresent}
       onRequestPhoto={handleRequestPhoto}
       busy={teamBusy}
@@ -1782,14 +1861,13 @@ export default function FieldPage() {
                 onCheckOut={handleCheckOut}
               />
             </div>
-            {isFeatureEnabled('FIELD_INCIDENT_REPORTING') ? (
-              <div className="flex w-[92px] shrink-0">
-                <ReportButton
-                  onOpenReport={() => setReportModalOpen(true)}
-                  heightClass="h-[60px]"
-                />
-              </div>
-            ) : null}
+            <div className="flex w-[92px] shrink-0">
+              <ReportButton
+                onOpenReport={() => setReportModalOpen(true)}
+                heightClass="h-[60px]"
+                locked={reportLocked}
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -1886,9 +1964,10 @@ export default function FieldPage() {
               <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
             ) : null}
 
-            {isFeatureEnabled('FIELD_INCIDENT_REPORTING') ? (
-              <ReportButton onOpenReport={() => setReportModalOpen(true)} />
-            ) : null}
+            <ReportButton
+              onOpenReport={() => setReportModalOpen(true)}
+              locked={reportLocked}
+            />
 
             <p className="text-xs text-slate-500 text-center select-none pt-1">
               Keyboard: focus SOS and hold Space for 1 second.

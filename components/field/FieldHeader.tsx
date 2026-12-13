@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LogOut, User } from 'lucide-react'
+import { Crown, LogOut, User } from 'lucide-react'
 import type { SessionData } from '@/lib/auth/session'
 
 interface FieldHeaderProps {
@@ -22,11 +22,8 @@ export function FieldHeader({
   onLogout,
 }: FieldHeaderProps) {
   const officerName = session?.name || 'Field Officer'
-  const groupLabel = session?.group
-    ? session.isGroupLeader
-      ? `${session.group} Leader`
-      : session.group
-    : 'Field Officer'
+  const isLeader = Boolean(session?.isGroupLeader)
+  const groupLabel = session?.group || 'Field Officer'
   const staffId = session?.staffId || ''
 
   const initials = officerName
@@ -45,15 +42,31 @@ export function FieldHeader({
       {/* --- MOBILE HEADER (< 1024px) --- */}
       <div className="flex lg:hidden items-center justify-between w-full">
         <div className="flex items-center gap-3">
-          <div className="size-10 rounded-full bg-[#F6D300] flex items-center justify-center font-semibold text-black text-base shadow-sm shrink-0">
-            {initials}
+          <div className="relative shrink-0">
+            <div className="size-10 rounded-full bg-[#F6D300] flex items-center justify-center font-semibold text-black text-base shadow-sm">
+              {initials}
+            </div>
+            {isLeader && (
+              <span
+                className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-amber-400 border border-[#0A0D18] shadow"
+                aria-label="Group leader"
+              >
+                <Crown className="size-2.5 text-slate-950" aria-hidden="true" />
+              </span>
+            )}
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-white tracking-tight leading-snug">
               {officerName}
             </span>
-            <span className="text-xs text-slate-400 font-medium leading-none mt-0.5">
+            <span className="inline-flex items-center gap-1 text-xs text-slate-400 font-medium leading-none mt-0.5">
               {groupLabel}
+              {isLeader && (
+                <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-[10px] font-bold text-amber-300">
+                  <Crown className="size-3 text-amber-300" aria-hidden="true" />
+                  Leader
+                </span>
+              )}
             </span>
           </div>
         </div>
@@ -92,8 +105,18 @@ export function FieldHeader({
       {/* --- DESKTOP HEADER (>= 1024px) --- */}
       <div className="hidden lg:flex items-center justify-between w-full">
         <div className="flex items-center gap-3">
-          <div className="size-10 rounded-full bg-[#F6D300] flex items-center justify-center font-semibold text-black text-base shadow-sm shrink-0">
-            {initials}
+          <div className="relative shrink-0">
+            <div className="size-10 rounded-full bg-[#F6D300] flex items-center justify-center font-semibold text-black text-base shadow-sm">
+              {initials}
+            </div>
+            {isLeader && (
+              <span
+                className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-amber-400 border border-[#0A0D18] shadow"
+                aria-label="Group leader"
+              >
+                <Crown className="size-2.5 text-slate-950" aria-hidden="true" />
+              </span>
+            )}
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-white tracking-tight">WAEC MOS Field</span>
@@ -121,9 +144,15 @@ export function FieldHeader({
 
           <div className="flex flex-col text-right">
             <span className="text-xs font-semibold text-white">{officerName}</span>
-            <span className="text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
               {staffId ? `${staffId} · ` : ''}
               {groupLabel}
+              {isLeader && (
+                <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-[10px] font-bold text-amber-300">
+                  <Crown className="size-3 text-amber-300" aria-hidden="true" />
+                  Leader
+                </span>
+              )}
             </span>
           </div>
 

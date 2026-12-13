@@ -1,8 +1,10 @@
 'use client'
 
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
 import { MapPin, Crosshair } from 'lucide-react'
+
+type MapMode = 'map' | 'satellite'
 
 interface FieldMapProps {
   centerName: string
@@ -30,7 +32,20 @@ export default function FieldMap({
   const containerRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<any>(null)
   const overlayLayerRef = useRef<any>(null)
+  const tileLayerRef = useRef<any>(null)
   const hasFittedRef = useRef(false)
+  const [mapMode, setMapMode] = useState<MapMode>('map')
+
+  const createTileLayer = (L: any, mode: MapMode) =>
+    mode === 'satellite'
+      ? L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          { maxZoom: 19, attribution: '&copy; Esri, Maxar, Earthstar Geographics' },
+        )
+      : L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          subdomains: ['a', 'b', 'c'],
+        })
 
   const hasOfficerCoords = userLat !== undefined && userLng !== undefined
   const officerLat = hasOfficerCoords ? userLat! : centerLat
@@ -80,10 +95,7 @@ export default function FieldMap({
       })
       mapInstanceRef.current = map
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        subdomains: ['a', 'b', 'c'],
-      }).addTo(map)
+      tileLayerRef.current = createTileLayer(L, 'map').addTo(map)
 
       overlayLayerRef.current = L.layerGroup().addTo(map)
 
@@ -111,6 +123,23 @@ export default function FieldMap({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Map / Satellite switch — swap only the tile layer, keep pins and view.
+  useEffect(() => {
+    if (!mapInstanceRef.current) return
+    let cancelled = false
+    import('leaflet').then((m) => {
+      if (cancelled || !mapInstanceRef.current) return
+      const L = m.default || m
+      if (tileLayerRef.current) mapInstanceRef.current.removeLayer(tileLayerRef.current)
+      tileLayerRef.current = createTileLayer(L, mapMode).addTo(mapInstanceRef.current)
+      tileLayerRef.current.bringToBack()
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapMode])
 
   // Update dynamic venue geofence, officer marker, and vector line without tearing down tiles
   useEffect(() => {
@@ -201,6 +230,32 @@ export default function FieldMap({
           }`}
         />
         <span className="min-w-0 truncate">{distanceFormatted}</span>
+      </div>
+      <div
+        role="group"
+        aria-label="Map style"
+        className="absolute top-3 right-3 z-[400] flex items-center rounded-full bg-[#0B0F1A]/90 border border-[#1E273E] p-1 shadow-lg text-xs font-sans"
+      >
+        {(
+          [
+            { id: 'map', label: 'Map' },
+            { id: 'satellite', label: 'Satellite' },
+          ] as const
+        ).map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => setMapMode(option.id)}
+            aria-pressed={mapMode === option.id}
+            className={`min-h-8 px-3 rounded-full transition cursor-pointer ${
+              mapMode === option.id
+                ? 'bg-[#1E2B7B] text-white font-semibold shadow'
+                : 'text-slate-400 hover:text-white font-medium'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
       <button
         type="button"

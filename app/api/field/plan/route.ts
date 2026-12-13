@@ -6,15 +6,33 @@ import { recordAuditLog } from '@/lib/db/audit'
 import { canActOnOfficer } from '@/lib/field/team-access'
 import { loadOfficerGroup } from '@/lib/field/groups'
 import { desc, eq, and, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 
 const todayGmt = () => new Date().toISOString().slice(0, 10)
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Leaders may plan today through the next 7 days (today + tomorrow roster). */
+function isAssignableDate(d: string): boolean {
+  if (!DATE_RE.test(d)) return false
+  const today = todayGmt()
+  const max = new Date(`${today}T00:00:00Z`)
+  max.setUTCDate(max.getUTCDate() + 7)
+  const maxStr = max.toISOString().slice(0, 10)
+  return d >= today && d <= maxStr
+}
+
+const assigner = alias(schema.user, 'assigner')
+
 const planSchema = z.object({
   centerId: z.string().min(1),
   officerId: z.string().min(1).optional(),
+  date: z.string().regex(DATE_RE).optional(),
+  /** Group leader: assign this one school to the whole group. */
+  all: z.boolean().optional(),
 })
 
 async function resolveOfficerId(caller: any, requested?: string | null): Promise<string | null> {
@@ -37,12 +55,15 @@ export async function GET(request: Request) {
 
     if (!isLiveDatabase || !db) return NextResponse.json({ success: true, plan: null })
 
-    const today = todayGmt()
+    const requestedDate = searchParams.get('date') || todayGmt()
+    const today = DATE_RE.test(requestedDate) ? requestedDate : todayGmt()
     const rows = await db
       .select({
         id: schema.dailySchoolAssignments.id,
         centerId: schema.dailySchoolAssignments.centerId,
         assignedBy: schema.dailySchoolAssignments.assignedBy,
+        assignedByRole: assigner.role,
+        assignedByName: assigner.name,
         source: schema.dailySchoolAssignments.source,
         date: schema.dailySchoolAssignments.date,
         centerName: schema.examinationCenters.centerName,
@@ -57,6 +78,7 @@ export async function GET(request: Request) {
       .innerJoin(schema.examinationCenters, eq(schema.examinationCenters.id, schema.dailySchoolAssignments.centerId))
       .leftJoin(schema.districts, eq(schema.examinationCenters.districtId, schema.districts.id))
       .leftJoin(schema.regions, eq(schema.districts.regionId, schema.regions.id))
+      .leftJoin(assigner, eq(assigner.id, schema.dailySchoolAssignments.assignedBy))
       .where(and(eq(schema.dailySchoolAssignments.officerId, officerId), eq(schema.dailySchoolAssignments.date, today)))
       .orderBy(desc(schema.dailySchoolAssignments.updatedAt))
       .limit(1)
@@ -71,6 +93,8 @@ export async function GET(request: Request) {
             centerName: p.centerName,
             centerCode: p.centerCode,
             assignedBy: p.assignedBy,
+            assignedByRole: p.assignedByRole || null,
+            assignedByName: p.assignedByName || null,
             source: p.source,
             date: p.date,
             lat: Number(p.lat),
@@ -102,16 +126,13 @@ export async function POST(request: Request) {
     }
     const { centerId } = parsed.data
     const requestedId = parsed.data.officerId || caller.id
-
-    // Who is being moved. An officer moves themselves — unless they are a
-    // group leader setting a teammate's school for today.
-    if (!(await canActOnOfficer(caller, requestedId))) {
+    const targetDate = parsed.data.date || todayGmt()
+    if (!isAssignableDate(targetDate)) {
       return NextResponse.json(
-        { error: 'Only a group leader can set a teammate’s school.' },
-        { status: 403 }
+        { error: 'Choose today or a day in the next 7 days.' },
+        { status: 400 },
       )
     }
-    const officerId = requestedId
 
     // Validate centre exists
     const centreRows = await db
@@ -123,8 +144,86 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unknown centre.' }, { status: 404 })
     }
 
-    const today = todayGmt()
-    const source = roleKind(caller.role) === 'officer' ? 'officer' : (parsed.data.officerId && parsed.data.officerId !== caller.id ? 'leader' : 'officer')
+    // ── Assign-all (group leader): one school for the whole group ──────────
+    if (parsed.data.all) {
+      const callerRows = await db
+        .select({
+          isGroupLeader: schema.user.isGroupLeader,
+          groupName: schema.user.groupName,
+        })
+        .from(schema.user)
+        .where(eq(schema.user.id, caller.id))
+        .limit(1)
+      const callerProfile = callerRows[0]
+      if (roleKind(caller.role) !== 'officer' || !callerProfile?.isGroupLeader || !callerProfile.groupName) {
+        return NextResponse.json(
+          { error: 'Only a group leader can assign the whole group.' },
+          { status: 403 },
+        )
+      }
+      const members = await db
+        .select({ id: schema.user.id })
+        .from(schema.user)
+        .where(
+          and(
+            eq(schema.user.role, 'FIELD_OFFICER'),
+            eq(schema.user.groupName, callerProfile.groupName),
+            eq(schema.user.isSystemOwner, false),
+          ),
+        )
+      let groupIdAll: string | null = null
+      const leaderGroup = await loadOfficerGroup(caller.id)
+      groupIdAll = leaderGroup?.id || null
+
+      for (const member of members) {
+        await db
+          .delete(schema.dailySchoolAssignments)
+          .where(
+            and(
+              eq(schema.dailySchoolAssignments.officerId, member.id),
+              eq(schema.dailySchoolAssignments.date, targetDate),
+            ),
+          )
+        await db.insert(schema.dailySchoolAssignments).values({
+          id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          groupId: groupIdAll,
+          officerId: member.id,
+          centerId,
+          date: targetDate,
+          assignedBy: caller.id,
+          source: member.id === caller.id ? 'officer' : 'leader',
+        })
+      }
+      await recordAuditLog({
+        actorId: caller.id,
+        actorName: caller.name,
+        actorRole: caller.role,
+        action: 'DUTY_SCHOOL_CHANGED',
+        entityType: 'daily_school_assignments',
+        entityId: centerId,
+        details: {
+          message: `${caller.name} assigned the whole group (${members.length} officers) to one school for ${targetDate}`,
+          centerId,
+          date: targetDate,
+          assignAll: true,
+        },
+      })
+      return NextResponse.json({ success: true, assigned: members.length, date: targetDate })
+    }
+
+    // Who is being moved. An officer moves themselves — unless they are a
+    // group leader setting a teammate's school for the chosen date.
+    if (!(await canActOnOfficer(caller, requestedId))) {
+      return NextResponse.json(
+        { error: 'Only a group leader can set a teammate’s school.' },
+        { status: 403 }
+      )
+    }
+    const officerId = requestedId
+
+    const today = targetDate
+    const isSelfAssign = officerId === caller.id
+    const source = isSelfAssign ? 'officer' : 'leader'
 
     // One plan row per officer per day — replace it.
     await db

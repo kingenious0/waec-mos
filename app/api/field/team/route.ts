@@ -3,6 +3,10 @@ import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
 import { and, eq, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+
+const assigner = alias(schema.user, 'assigner')
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export const dynamic = 'force-dynamic'
 
@@ -35,8 +39,10 @@ export async function GET(request: Request) {
         name: schema.user.name,
         groupName: schema.user.groupName,
         isGroupLeader: schema.user.isGroupLeader,
+        regionName: schema.regions.name,
       })
       .from(schema.user)
+      .leftJoin(schema.regions, eq(schema.regions.id, schema.user.regionId))
       .where(eq(schema.user.id, caller.id))
       .limit(1)
 
@@ -70,7 +76,10 @@ export async function GET(request: Request) {
       .orderBy(schema.user.name)
 
     const memberIds = scope.map((m) => m.id)
-    const today = todayGmt()
+    // Roster date: today by default; ?date=YYYY-MM-DD views/plans tomorrow etc.
+    const { searchParams } = new URL(request.url)
+    const requestedDate = searchParams.get('date') || ''
+    const today = DATE_RE.test(requestedDate) ? requestedDate : todayGmt()
 
     const plans =
       memberIds.length === 0
@@ -80,6 +89,9 @@ export async function GET(request: Request) {
               officerId: schema.dailySchoolAssignments.officerId,
               centerId: schema.dailySchoolAssignments.centerId,
               source: schema.dailySchoolAssignments.source,
+              assignedBy: schema.dailySchoolAssignments.assignedBy,
+              assignedByRole: assigner.role,
+              assignedByName: assigner.name,
               centerName: schema.examinationCenters.centerName,
             })
             .from(schema.dailySchoolAssignments)
@@ -87,6 +99,7 @@ export async function GET(request: Request) {
               schema.examinationCenters,
               eq(schema.examinationCenters.id, schema.dailySchoolAssignments.centerId)
             )
+            .leftJoin(assigner, eq(assigner.id, schema.dailySchoolAssignments.assignedBy))
             .where(
               and(
                 sql`${schema.dailySchoolAssignments.officerId} IN (${sql.join(
@@ -98,13 +111,24 @@ export async function GET(request: Request) {
             )
             .orderBy(schema.dailySchoolAssignments.updatedAt)
 
-    const planByOfficer = new Map<string, { centerId: string; centerName: string | null; source: string }>()
+    const planByOfficer = new Map<
+      string,
+      {
+        centerId: string
+        centerName: string | null
+        source: string
+        assignedByRole?: string | null
+        assignedByName?: string | null
+      }
+    >()
     for (const p of plans) {
       if (!planByOfficer.has(p.officerId)) {
         planByOfficer.set(p.officerId, {
           centerId: p.centerId,
           centerName: p.centerName || null,
           source: p.source,
+          assignedByRole: p.assignedByRole || null,
+          assignedByName: p.assignedByName || null,
         })
       }
     }
@@ -145,6 +169,8 @@ export async function GET(request: Request) {
       success: true,
       isLeader,
       groupName,
+      regionName: profile?.regionName || null,
+      date: today,
       members: scope.map((m) => {
         const plan = planByOfficer.get(m.id)
         const slot = dayByOfficer.get(m.id)
@@ -156,7 +182,13 @@ export async function GET(request: Request) {
           isLeader: Boolean(m.isGroupLeader),
           isSelf: m.id === caller.id,
           planned: plan
-            ? { centerId: plan.centerId, centerName: plan.centerName, source: plan.source }
+            ? {
+                centerId: plan.centerId,
+                centerName: plan.centerName,
+                source: plan.source,
+                assignedByRole: plan.assignedByRole ?? null,
+                assignedByName: plan.assignedByName ?? null,
+              }
             : null,
           arrival: slot?.arrival
             ? {
