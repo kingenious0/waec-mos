@@ -358,3 +358,6 @@ Adapted to the actual stack (Drizzle/Postgres on Neon + custom auth; no Supabase
 
 - Inspection system shipped (e5282a3): verbal dispatch, inspection_visits snapshots, live-photo check-in, paper matching w/ weekend rule, single-ADMIN lock (DB partial index + app guard), groups unified on group_id (3-4 enforced, transfer + move endpoints w/ movement audit), History & Audit tab (filter/export CSV/JSON/PDF + movement log), officer My History, cycle archive & reset in Admin Settings (+cycleType), centre drill-down Region->District->School, standalone technical institutes excluded (rule matched only J.A. Kufuor STEM Technical School in current data; all Senior High/Technical retained). Gates: tsc clean, 101/101 tests (12 files), build green. Prod smoke pending deployment confirmation.
 
+
+- Inspection system prod verification (b7247c0 live): centres list 195 with J.A. Kufuor STEM Technical School excluded; POST inspection without photo -> 400; with photo -> 200 visit INSIDE 0m at Feyiase SHS (paper null, no active timetable today); officer own list scoped, meta 404 for officer, admin meta 200 (4 operations/16 regions), CSV export 200. Smoke visit+photo cleaned from DB after. NOTE: first two Vercel deployments errored on jspdf getNumberOfPages typing (HistoryPanel PDF export) — fixed via doc.internal.pages length (b7247c0).
+
