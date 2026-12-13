@@ -1,9 +1,8 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  CalendarDays,
   Check,
   ChevronDown,
   Crown,
@@ -12,7 +11,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  School,
   Trash2,
   UserRoundCheck,
   UsersRound,
@@ -26,21 +24,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/admin/modals/ConfirmDialog'
-import { OfficerSchoolRow } from '@/components/admin/groups/OfficerSchoolRow'
 import { announceDataChanged } from '@/lib/client/data-events'
 import { formatRegionLabel } from '@/lib/region-name'
 import { todayGmt } from '@/lib/field/group-assignment'
-import {
-  assignmentPanelReducer,
-  canSaveRow,
-  formatSchoolDate,
-  hasUnsavedChanges,
-  initialAssignmentPanelState,
-  panelAfterSave,
-  panelCloseDecision,
-  tomorrowGmt,
-  undoSchoolChange,
-} from '@/lib/field/school-assignment-ui'
 
 interface Member {
   id: string
@@ -143,9 +129,8 @@ function scrollBehavior() {
 }
 
 type PendingChoice =
-  | { kind: 'close' }
-  | { kind: 'date'; date: string }
   | { kind: 'remove-member'; group: FieldGroup; member: Member }
+  | { kind: 'transfer'; group: FieldGroup; toRegionId: string }
 
 /**
  * Admin's single screen for the real WAEC workflow:
@@ -180,15 +165,9 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   const [editDraft, setEditDraft] = useState({ name: '', regionId: '', leaderOfficerId: '' })
 
   const [addByGroup, setAddByGroup] = useState<Record<string, string>>({})
-  const [bulkCenterByGroup, setBulkCenterByGroup] = useState<Record<string, string>>({})
-  const [panel, dispatch] = useReducer(assignmentPanelReducer, initialAssignmentPanelState)
-  // Slide-over drawer for the selected group; the tab survives close/reopen so
-  // an admin mid-task resumes where they left off.
-  const [drawerTab, setDrawerTab] = useState<'officers' | 'schools'>('officers')
   const [showGuide, setShowGuide] = useState(false)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const [focusKey, setFocusKey] = useState<string | null>(null)
 
   const latestPayload = useRef<GroupsPayload>(emptyPayload(todayGmt()))
   const openerRefs = useRef<Record<string, HTMLElement | null>>({})
@@ -227,19 +206,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
       const payload = { ...emptyPayload(date), ...json, date } as GroupsPayload
       setData(payload)
       latestPayload.current = payload
-      // Keep open rows truthful after every refresh without overwriting an
-      // edit the admin has not saved yet.
-      dispatch({
-        type: 'sync',
-        rows: payload.groups.flatMap((group) =>
-          group.members.map((member) => ({
-            key: `${group.id}:${member.id}`,
-            savedId:
-              group.assignments.find((assignment) => assignment.officerId === member.id)
-                ?.centerId || null,
-          })),
-        ),
-      })
       return payload
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not load groups.'
@@ -260,51 +226,33 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   const officers = useMemo(() => data.officers || [], [data.officers])
   const centers = useMemo(() => data.centers || [], [data.centers])
 
-  const centersForGroup = (group: FieldGroup) =>
-    centers.filter((c) => c.regionId === group.regionId)
-
-  const rowKey = (groupId: string, officerId: string) => `${groupId}:${officerId}`
-
-  const panelRows = useCallback(
-    (group: FieldGroup) =>
-      group.members.map((member) => ({
-        key: rowKey(group.id, member.id),
-        savedId: group.assignments.find((a) => a.officerId === member.id)?.centerId || null,
-      })),
-    [],
-  )
+  const [drawerGroupId, setDrawerGroupId] = useState<string | null>(null)
+  const [drawerOpenerKey, setDrawerOpenerKey] = useState<string | null>(null)
+  const [transferRegion, setTransferRegion] = useState('')
+  const [moveByOfficer, setMoveByOfficer] = useState<Record<string, string>>({})
 
   const closePanel = useCallback(() => {
-    if (panel.groupId === null) return
-    if (panelCloseDecision(panel) === 'confirm') {
-      setPendingChoice({ kind: 'close' })
-      return
-    }
-    const opener = panel.openerKey
-    dispatch({ type: 'close' })
+    if (drawerGroupId === null) return
+    const opener = drawerOpenerKey
+    setDrawerGroupId(null)
+    setDrawerOpenerKey(null)
     requestAnimationFrame(() => openerRefs.current[opener || '']?.focus())
-  }, [panel])
+  }, [drawerGroupId, drawerOpenerKey])
 
-  const openPanel = useCallback(
-    (group: FieldGroup, openerKey: string) => {
-      openerRefs.current[openerKey] = elementWithData(
-        '[data-panel-opener]',
-        'panelOpener',
-        openerKey,
-      )
-      dispatch({
-        type: 'open',
-        groupId: group.id,
-        openerKey,
-        rows: panelRows(group),
-      })
-    },
-    [panelRows],
-  )
+  const openPanel = useCallback((group: FieldGroup, openerKey: string) => {
+    openerRefs.current[openerKey] = elementWithData(
+      '[data-panel-opener]',
+      'panelOpener',
+      openerKey,
+    )
+    setDrawerGroupId(group.id)
+    setDrawerOpenerKey(openerKey)
+    setTransferRegion('')
+  }, [])
 
-  // Esc closes the assignment panel — unless a confirm dialog owns the key.
+  // Esc closes the drawer — unless a confirm dialog owns the key.
   useEffect(() => {
-    if (panel.groupId === null || pendingChoice) return
+    if (drawerGroupId === null || pendingChoice) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -312,33 +260,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [panel.groupId, pendingChoice, closePanel])
-
-  // Move keyboard focus to the next officer who still needs a school.
-  useEffect(() => {
-    if (!focusKey) return
-    const timer = setTimeout(() => {
-      elementWithData('[data-school-select]', 'schoolSelect', focusKey)?.focus()
-      setFocusKey(null)
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [focusKey])
-
-  // No auto-open: the grid stays a clean summary and the admin opens a group
-  // deliberately via its card or "Manage Team & Schools" button.
-
-  const changeDate = useCallback(
-    (next: string) => {
-      if (next === date) return
-      if (hasUnsavedChanges(panel)) {
-        setPendingChoice({ kind: 'date', date: next })
-        return
-      }
-      setBulkCenterByGroup({})
-      setDate(next)
-    },
-    [date, panel],
-  )
+  }, [drawerGroupId, pendingChoice, closePanel])
 
   /**
    * Runs one write and refreshes the database view. Assignment calls ask for
@@ -446,7 +368,8 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   const changeMember = async (
     group: FieldGroup,
     officerId: string,
-    action: 'add' | 'remove' | 'make-leader',
+    action: 'add' | 'remove' | 'make-leader' | 'move',
+    toGroupId?: string,
   ) => {
     const result = await runMutation(
       `member-${officerId}`,
@@ -454,12 +377,19 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId: group.id, officerId, action }),
+        body: JSON.stringify({
+          groupId: group.id,
+          officerId,
+          action,
+          ...(toGroupId ? { toGroupId } : {}),
+        }),
       },
       action === 'make-leader'
         ? 'Group leader updated.'
         : action === 'remove'
         ? 'Officer removed from the group.'
+        : action === 'move'
+        ? 'Officer moved to the other group.'
         : 'Officer added to the group.',
     )
     if (result) flashCard(group.id)
@@ -467,195 +397,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
       setAddByGroup((prev) => ({ ...prev, [group.id]: '' }))
     }
     return result
-  }
-
-  const postAssignment = async (group: FieldGroup, officerId: string, centerId: string) =>
-    runMutation(
-      `assign-${rowKey(group.id, officerId)}`,
-      '/api/field/groups/assignments',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId: group.id, officerId, centerId, date }),
-      },
-      undefined,
-      { quiet: true },
-    )
-
-  const deleteAssignment = async (group: FieldGroup, officerId: string) =>
-    runMutation(
-      `remove-school-${rowKey(group.id, officerId)}`,
-      `/api/field/groups/assignments?groupId=${encodeURIComponent(
-        group.id,
-      )}&officerId=${encodeURIComponent(officerId)}&date=${encodeURIComponent(date)}`,
-      { method: 'DELETE' },
-      undefined,
-      { quiet: true },
-    )
-
-  const undoAssignment = async (group: FieldGroup, officer: Member, previous: string | null) => {
-    const change = undoSchoolChange(previous)
-    const ok =
-      change.kind === 'set'
-        ? await postAssignment(group, officer.id, change.centerId)
-        : await deleteAssignment(group, officer.id)
-    if (ok) {
-      const key = rowKey(group.id, officer.id)
-      if (change.kind === 'set') dispatch({ type: 'save-ok', key, savedId: change.centerId })
-      const message =
-        change.kind === 'set'
-          ? `School restored for ${officer.name} · Undo complete`
-          : `School removed for ${officer.name} · Undo complete`
-      setAnnouncement(message)
-      showToast(message)
-      flashCard(group.id)
-    }
-  }
-
-  const saveSchool = async (group: FieldGroup, officer: Member, centerId: string) => {
-    const key = rowKey(group.id, officer.id)
-    const row = panel.rows[key]
-    if (!canSaveRow(row)) return
-    const previous = row.savedId
-    dispatch({ type: 'save-start', key })
-    const res = await runMutation(
-      `assign-${key}`,
-      '/api/field/groups/assignments',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId: group.id, officerId: officer.id, centerId, date }),
-      },
-      undefined,
-      { quiet: true },
-    )
-    if (!res) {
-      dispatch({
-        type: 'save-fail',
-        key,
-        message: 'Couldn’t save. Check your connection.',
-      })
-      setAnnouncement(`Couldn’t save the school for ${officer.name}.`)
-      return
-    }
-    dispatch({ type: 'save-ok', key, savedId: centerId })
-    setAnnouncement(`School saved for ${officer.name}`)
-    showToast(`School set for ${officer.name} · Undo`, {
-      label: 'Undo',
-      onClick: () => void undoAssignment(group, officer, previous),
-    })
-    flashCard(group.id)
-
-    const fresh = latestPayload.current.groups.find((g) => g.id === group.id) || group
-    const decision = panelAfterSave(
-      group.id,
-      fresh.members.map((m) => m.id),
-      fresh.assignments.map((a) => a.officerId),
-    )
-    if (decision.closePanel) {
-      dispatch({ type: 'close' })
-      requestAnimationFrame(() => openerRefs.current[panel.openerKey || '']?.focus())
-    } else if (decision.focusKey) {
-      // Keep any pending choice on the next row; only move keyboard focus.
-      setFocusKey(decision.focusKey)
-    }
-  }
-
-  const removeSchool = async (group: FieldGroup, officer: Member) => {
-    const key = rowKey(group.id, officer.id)
-    const previous = panel.rows[key]?.savedId || null
-    const ok = await deleteAssignment(group, officer.id)
-    if (!ok) {
-      setAnnouncement(`Couldn’t remove the school for ${officer.name}.`)
-      return
-    }
-    const message = `School removed for ${officer.name}`
-    setAnnouncement(message)
-    showToast(`${message} · Undo`, {
-      label: 'Undo',
-      onClick: () => void undoAssignment(group, officer, previous),
-    })
-    flashCard(group.id)
-  }
-
-  const assignAll = async (group: FieldGroup) => {
-    const centerId = bulkCenterByGroup[group.id]
-    if (!centerId) return
-    const res = await runMutation(
-      `assign-${group.id}-all`,
-      '/api/field/groups/assignments',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId: group.id, centerId, date }),
-      },
-      undefined,
-      { quiet: true },
-    )
-    if (!res) {
-      setAnnouncement('Couldn’t assign the whole group. Check your connection.')
-      return
-    }
-    setBulkCenterByGroup((prev) => {
-      const next = { ...prev }
-      delete next[group.id]
-      return next
-    })
-    const message = `All ${group.members.length} officers assigned`
-    setAnnouncement(message)
-    showToast(message)
-    flashCard(group.id)
-    dispatch({ type: 'close' })
-    requestAnimationFrame(() => openerRefs.current[panel.openerKey || '']?.focus())
-  }
-
-  /** Save every changed row in the drawer, one request at a time. */
-  const saveAllSchools = async (group: FieldGroup) => {
-    const queue = group.members.flatMap((member) => {
-      const row = panel.rows[rowKey(group.id, member.id)]
-      return row && canSaveRow(row) ? [{ member, centerId: row.chosenId }] : []
-    })
-    if (queue.length === 0) return
-
-    let saved = 0
-    for (const { member, centerId } of queue) {
-      const key = rowKey(group.id, member.id)
-      dispatch({ type: 'save-start', key })
-      const res = await postAssignment(group, member.id, centerId)
-      if (!res) {
-        dispatch({
-          type: 'save-fail',
-          key,
-          message: 'Couldn’t save. Check your connection.',
-        })
-        continue
-      }
-      dispatch({ type: 'save-ok', key, savedId: centerId })
-      saved++
-    }
-
-    if (saved > 0) {
-      const message =
-        saved === queue.length
-          ? `All ${queue.length} changed school${queue.length === 1 ? '' : 's'} saved`
-          : `Saved ${saved} of ${queue.length} schools`
-      setAnnouncement(message)
-      showToast(message)
-      flashCard(group.id)
-    }
-
-    if (saved === queue.length && saved > 0) {
-      const fresh = latestPayload.current.groups.find((g) => g.id === group.id) || group
-      const decision = panelAfterSave(
-        group.id,
-        fresh.members.map((m) => m.id),
-        fresh.assignments.map((a) => a.officerId),
-      )
-      if (decision.closePanel) {
-        dispatch({ type: 'close' })
-        requestAnimationFrame(() => openerRefs.current[panel.openerKey || '']?.focus())
-      }
-    }
   }
 
   const confirmRemoveMember = async () => {
@@ -674,18 +415,28 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
 
   const confirmPendingChoice = () => {
     if (!pendingChoice) return
-    if (pendingChoice.kind === 'close') {
-      const opener = panel.openerKey
-      dispatch({ type: 'close' })
-      requestAnimationFrame(() => openerRefs.current[opener || '']?.focus())
-    } else if (pendingChoice.kind === 'date') {
-      setBulkCenterByGroup({})
-      setDate(pendingChoice.date)
-    } else {
-      void confirmRemoveMember()
+    if (pendingChoice.kind === 'transfer') {
+      const { group, toRegionId } = pendingChoice
+      setPendingChoice(null)
+      void (async () => {
+        const res = await runMutation(
+          `transfer-${group.id}`,
+          '/api/field/groups/transfer',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ groupId: group.id, toRegionId }),
+          },
+          `${group.name} transferred.`,
+        )
+        if (res) {
+          setTransferRegion('')
+          flashCard(group.id)
+        }
+      })()
       return
     }
-    setPendingChoice(null)
+    void confirmRemoveMember()
   }
 
   const renderGroupForm = (mode: 'create' | 'edit', group?: FieldGroup) => {
@@ -780,8 +531,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   }
 
   // The group currently open in the slide-over drawer, plus its scoped data.
-  const drawerGroup = groups.find((g) => g.id === panel.groupId) || null
-  const drawerCenters = drawerGroup ? centersForGroup(drawerGroup) : []
+  const drawerGroup = groups.find((g) => g.id === drawerGroupId) || null
   const drawerAvailableOfficers = drawerGroup
     ? officers.filter(
         (o) =>
@@ -789,14 +539,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
           (!o.regionId || o.regionId === drawerGroup.regionId),
       )
     : []
-  const drawerAssignedCount = drawerGroup
-    ? drawerGroup.members.filter((m) =>
-        drawerGroup.assignments.some((a) => a.officerId === m.id),
-      ).length
-    : 0
-  const drawerDirtyCount = drawerGroup
-    ? drawerGroup.members.filter((m) => canSaveRow(panel.rows[rowKey(drawerGroup.id, m.id)])).length
-    : 0
   const drawerRegionLabel = drawerGroup
     ? drawerGroup.regionName ||
       regions.find((r) => r.id === drawerGroup.regionId)?.name ||
@@ -814,7 +556,8 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
             <h2 className="text-lg font-semibold text-white">Field groups</h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-400 max-w-2xl">
               Set up the way teams work in the field: one group covers one region, a leader looks
-              after the group, and each officer gets their own school for the day.
+              after the group, dispatches schools verbally each morning, and every officer
+              records each school they visit.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -857,7 +600,7 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
           {[
             ['1', 'Create the group', 'Give it a name and choose its region.'],
             ['2', 'Add the officers', 'Choose who is in the group and who leads it.'],
-            ['3', 'Pick the schools', 'Choose the day, then assign each officer in that region.'],
+            ['3', 'Record every visit', 'Officers choose their school on arrival and log it with a live photo.'],
           ].map(([step, title, detail]) => (
             <div
               key={step}
@@ -874,47 +617,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
           ))}
         </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#22263C] bg-[#11131F] px-3.5 py-3">
-          <CalendarDays className="size-4 text-indigo-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-300">{formatSchoolDate(date, today)}</span>
-          <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant={date === today ? 'default' : 'outline'}
-              onClick={() => changeDate(today)}
-              className={`min-h-11 rounded-xl px-3 text-xs ${
-                date === today
-                  ? 'bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
-                  : 'border-[#2A3048] bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              Today
-            </Button>
-            <Button
-              type="button"
-              variant={date === tomorrowGmt(today) ? 'default' : 'outline'}
-              onClick={() => changeDate(tomorrowGmt(today))}
-              className={`min-h-11 rounded-xl px-3 text-xs ${
-                date === tomorrowGmt(today)
-                  ? 'bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
-                  : 'border-[#2A3048] bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              Tomorrow
-            </Button>
-            <label className="flex items-center gap-2 min-h-[44px]">
-              <span className="sr-only">Choose another day</span>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => changeDate(e.target.value || today)}
-                className="h-11 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-3 text-sm text-slate-100 focus:outline-hidden focus:border-indigo-400"
-              />
-            </label>
-          </div>
-          <span className="text-xs text-slate-500">Ghana uses GMT. Changes save straight away.</span>
-        </div>
 
         {showCreate && renderGroupForm('create')}
 
@@ -1090,14 +792,8 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                     {drawerRegionLabel ? formatRegionLabel(drawerRegionLabel) : 'Region not set'}
                   </span>
                   {drawerGroup.members.length > 0 && (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                        drawerAssignedCount === drawerGroup.members.length
-                          ? 'border-status-ok/30 bg-status-ok/10 text-status-ok'
-                          : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      }`}
-                    >
-                      {drawerAssignedCount}/{drawerGroup.members.length} assigned
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-ok/30 bg-status-ok/10 px-2 py-0.5 text-xs font-semibold text-status-ok">
+                      {drawerGroup.members.length} officers
                     </span>
                   )}
                 </div>
@@ -1119,42 +815,46 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
               </button>
             </div>
 
-            <div
-              role="tablist"
-              aria-label="Group management"
-              className="flex gap-1.5 border-b border-[#22263C] px-4 pt-3"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === 'officers'}
-                onClick={() => setDrawerTab('officers')}
-                className={`min-h-11 rounded-t-xl px-3.5 text-xs font-semibold transition cursor-pointer ${
-                  drawerTab === 'officers'
-                    ? 'bg-[#11131F] text-white border border-b-0 border-[#22263C]'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Officers &amp; Leader
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === 'schools'}
-                onClick={() => setDrawerTab('schools')}
-                className={`min-h-11 rounded-t-xl px-3.5 text-xs font-semibold transition cursor-pointer ${
-                  drawerTab === 'schools'
-                    ? 'bg-[#11131F] text-white border border-b-0 border-[#22263C]'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Daily School Assignment
-              </button>
+            <div className="border-b border-[#22263C] px-4 py-3 space-y-2">
+              <p className="text-xs font-semibold text-slate-300">Transfer whole group</p>
+              <p className="text-xs text-slate-500">
+                Move {drawerGroup.name} and all its officers to another region in one action.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={transferRegion}
+                  onChange={(e) => setTransferRegion(e.target.value)}
+                  aria-label="Destination region for group transfer"
+                  className={`${inputClass} sm:flex-1`}
+                >
+                  <option value="">Choose destination region</option>
+                  {regions
+                    .filter((r) => r.id !== drawerGroup.regionId)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                </select>
+                <Button
+                  type="button"
+                  disabled={busy !== null || !transferRegion}
+                  onClick={() =>
+                    setPendingChoice({
+                      kind: 'transfer',
+                      group: drawerGroup,
+                      toRegionId: transferRegion,
+                    })
+                  }
+                  variant="outline"
+                  className="min-h-11 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+                >
+                  Transfer group
+                </Button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {drawerTab === 'officers' ? (
-                <>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-500">Officers in this group</p>
                     {drawerGroup.members.length === 0 ? (
@@ -1222,6 +922,47 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                               <X className="size-4" aria-hidden="true" />
                               Remove
                             </Button>
+                            {groups.length > 1 && (
+                              <>
+                                <select
+                                  value={moveByOfficer[member.id] || ''}
+                                  onChange={(e) =>
+                                    setMoveByOfficer((prev) => ({
+                                      ...prev,
+                                      [member.id]: e.target.value,
+                                    }))
+                                  }
+                                  aria-label={`Move ${member.name} to another group`}
+                                  className="h-11 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-2 text-xs text-slate-300 focus:outline-hidden focus:border-indigo-400 cursor-pointer"
+                                >
+                                  <option value="">Move to…</option>
+                                  {groups
+                                    .filter((g) => g.id !== drawerGroup.id)
+                                    .map((g) => (
+                                      <option key={g.id} value={g.id}>
+                                        {g.name}
+                                        {g.regionName ? ` · ${g.regionName}` : ''}
+                                      </option>
+                                    ))}
+                                </select>
+                                <Button
+                                  type="button"
+                                  disabled={busy !== null || !moveByOfficer[member.id]}
+                                  onClick={() =>
+                                    void changeMember(
+                                      drawerGroup,
+                                      member.id,
+                                      'move',
+                                      moveByOfficer[member.id],
+                                    )
+                                  }
+                                  variant="outline"
+                                  className="min-h-11 rounded-xl border-[#2A3048] bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                                >
+                                  Move
+                                </Button>
+                              </>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -1279,149 +1020,6 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
                       </p>
                     )}
                   </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs text-slate-400">
-                    Schools for{' '}
-                    <span className="font-semibold text-slate-200">
-                      {formatSchoolDate(date, today)}
-                    </span>{' '}
-                    · Ghana uses GMT.
-                  </p>
-
-                  {drawerCenters.length > 0 && drawerGroup.members.length > 0 && (
-                    <div className="flex flex-col sm:flex-row gap-2 rounded-xl border border-[#2A3048] bg-[#0A0D17] p-2.5">
-                      <select
-                        value={bulkCenterByGroup[drawerGroup.id] || ''}
-                        onChange={(e) =>
-                          setBulkCenterByGroup((prev) => ({
-                            ...prev,
-                            [drawerGroup.id]: e.target.value,
-                          }))
-                        }
-                        aria-label={`Choose one school for the whole ${drawerGroup.name}`}
-                        className={`${inputClass} sm:flex-1`}
-                      >
-                        <option value="">Assign the whole group to one school</option>
-                        {drawerCenters.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        type="button"
-                        disabled={busy !== null || !bulkCenterByGroup[drawerGroup.id]}
-                        title={
-                          !bulkCenterByGroup[drawerGroup.id] ? 'Choose a school first' : undefined
-                        }
-                        onClick={() => void assignAll(drawerGroup)}
-                        className={`min-h-11 rounded-xl px-3.5 text-xs font-semibold text-white ${
-                          busy === `assign-${drawerGroup.id}-all`
-                            ? 'bg-[#16205e]'
-                            : 'bg-[#3b57f0] text-white hover:bg-[#4b65ff]'
-                        }`}
-                      >
-                        {busy === `assign-${drawerGroup.id}-all` ? (
-                          <Loader2 className="size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <School className="size-4" />
-                        )}
-                        {busy === `assign-${drawerGroup.id}-all` ? 'Assigning…' : 'Assign all'}
-                      </Button>
-                    </div>
-                  )}
-                  {drawerCenters.length > 0 &&
-                    drawerGroup.members.length > 0 &&
-                    !bulkCenterByGroup[drawerGroup.id] && (
-                      <p className="px-1 text-xs text-slate-500">Choose a school first.</p>
-                    )}
-
-                  {drawerCenters.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#22263C] px-3 py-3 text-xs text-amber-300/90">
-                      No centres in this region yet. Register a centre in{' '}
-                      {drawerRegionLabel ? formatRegionLabel(drawerRegionLabel) : 'this region'}{' '}
-                      first.
-                    </p>
-                  ) : drawerGroup.members.length === 0 ? (
-                    <div className="space-y-2 rounded-xl border border-dashed border-[#22263C] px-3 py-3">
-                      <p className="text-xs text-slate-500">
-                        Add officers first, then come back to assign their schools.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setDrawerTab('officers')}
-                        className="min-h-11 rounded-xl border-[#2A3048] bg-white/5 px-3 text-xs text-slate-200 hover:bg-white/10"
-                      >
-                        <UsersRound className="size-4" aria-hidden="true" />
-                        Go to Officers &amp; Leader
-                      </Button>
-                    </div>
-                  ) : (
-                    <>
-                      <ul className="space-y-2">
-                        {drawerGroup.members.map((member) => {
-                          const key = rowKey(drawerGroup.id, member.id)
-                          const row = panel.rows[key] || {
-                            chosenId:
-                              drawerGroup.assignments.find((a) => a.officerId === member.id)
-                                ?.centerId || '',
-                            savedId:
-                              drawerGroup.assignments.find((a) => a.officerId === member.id)
-                                ?.centerId || null,
-                            state: drawerGroup.assignments.some((a) => a.officerId === member.id)
-                              ? ('saved' as const)
-                              : ('idle' as const),
-                          }
-                          const savedName = drawerGroup.assignments.find(
-                            (a) => a.officerId === member.id,
-                          )?.centerName
-                          return (
-                            <OfficerSchoolRow
-                              key={member.id}
-                              rowKey={key}
-                              officerName={member.name}
-                              centers={drawerCenters}
-                              savedName={savedName || null}
-                              row={row}
-                              onChange={(centerId) => dispatch({ type: 'change', key, centerId })}
-                              onEdit={() => dispatch({ type: 'edit', key })}
-                              onSave={() => void saveSchool(drawerGroup, member, row.chosenId)}
-                              onRemove={() => void removeSchool(drawerGroup, member)}
-                              onTryAgain={() =>
-                                void saveSchool(drawerGroup, member, row.chosenId)
-                              }
-                            />
-                          )
-                        })}
-                      </ul>
-                      <Button
-                        type="button"
-                        disabled={busy !== null || drawerDirtyCount === 0}
-                        title={
-                          drawerDirtyCount === 0
-                            ? 'No changed schools to save'
-                            : undefined
-                        }
-                        onClick={() => void saveAllSchools(drawerGroup)}
-                        className="w-full min-h-11 rounded-xl bg-[#3b57f0] px-3.5 text-xs font-semibold text-white hover:bg-[#4b65ff] disabled:opacity-50"
-                      >
-                        {busy !== null ? (
-                          <Loader2 className="size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <Check className="size-4" />
-                        )}
-                        Save all changes
-                        {drawerDirtyCount > 0
-                          ? ` (${drawerDirtyCount} changed)`
-                          : ''}
-                      </Button>
-                    </>
-                  )}
-                </>
-              )}
             </div>
           </div>
         </div>
@@ -1432,15 +1030,17 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
         title={
           pendingChoice?.kind === 'remove-member'
             ? `Remove ${pendingChoice.member.name} from ${pendingChoice.group.name}?`
-            : 'Leave without saving?'
+            : `Transfer ${pendingChoice?.group.name || 'this group'} to another region?`
         }
         description={
           pendingChoice?.kind === 'remove-member'
-            ? 'They will no longer receive this group’s school plan. You can undo this straight away.'
-            : 'This officer’s school has not been saved yet. Leave this page and lose the change?'
+            ? 'They will no longer be part of this group. You can undo this straight away.'
+            : 'The group and all its officers move to the new region. Past inspection records keep their original region.'
         }
-        confirmLabel={pendingChoice?.kind === 'remove-member' ? 'Remove from group' : 'Leave'}
-        cancelLabel="Stay"
+        confirmLabel={
+          pendingChoice?.kind === 'remove-member' ? 'Remove from group' : 'Transfer group'
+        }
+        cancelLabel="Cancel"
         tone={pendingChoice?.kind === 'remove-member' ? 'danger' : 'primary'}
         onConfirm={confirmPendingChoice}
         onCancel={() => setPendingChoice(null)}

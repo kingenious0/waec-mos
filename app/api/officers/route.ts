@@ -8,6 +8,7 @@ import { validatePin } from '@/lib/auth/pin-policy'
 import { requireCommand, requireAdmin } from '@/lib/auth/guard'
 import { officerCreateSchema } from '@/lib/validation-schemas'
 import { resolveOfficerCentreMap, loadCentresById } from '@/lib/field/officer-centre'
+import { resolveGroupId } from '@/lib/field/groups'
 import { and, desc, eq, or } from 'drizzle-orm'
 
 export async function GET(request: Request) {
@@ -138,6 +139,31 @@ export async function POST(request: Request) {
     const actorId = gate.user.id
     const actorName = gate.user.name
 
+    // Single-admin rule: the system has exactly ONE Admin account (plus the
+    // stealth system owner). Any attempt to create another ADMIN/SUPER_ADMIN
+    // account is refused here and by the user_single_admin_idx DB index.
+    const requestedRole = String((raw as { role?: unknown })?.role || '').toUpperCase()
+    if (requestedRole === 'ADMIN' || requestedRole === 'SUPER_ADMIN') {
+      if (isLiveDatabase && db) {
+        const existingAdmins = await db
+          .select({ id: schema.user.id })
+          .from(schema.user)
+          .where(
+            and(
+              or(eq(schema.user.role, 'ADMIN'), eq(schema.user.role, 'SUPER_ADMIN')),
+              eq(schema.user.isSystemOwner, false),
+            ),
+          )
+          .limit(1)
+        if (existingAdmins.length > 0) {
+          return NextResponse.json(
+            { error: 'Only one Admin account is permitted. Additional admin accounts cannot be created.' },
+            { status: 403 },
+          )
+        }
+      }
+    }
+
     if (!name || !phone || !assignedCenter) {
       return NextResponse.json(
         { error: 'Name, Phone number, and Assigned Center are required' },
@@ -193,6 +219,7 @@ export async function POST(request: Request) {
       }
 
       const split = splitName(name.trim())
+      const resolvedGroupId = await resolveGroupId(group || 'Group 1', resolvedRegionId)
       await db.insert(schema.user).values({
         id: newUserId,
         name: name.trim(),
@@ -205,6 +232,7 @@ export async function POST(request: Request) {
         pin: hashPin(effectivePin),
         pinChangedAt: new Date(),
         groupName: group || 'Group 1',
+        groupId: resolvedGroupId,
         isGroupLeader: Boolean(isGroupLeader),
         role: 'FIELD_OFFICER',
         status: 'ACTIVE',

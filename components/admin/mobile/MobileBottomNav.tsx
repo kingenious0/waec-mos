@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   CalendarDays,
   UsersRound,
+  History,
 } from 'lucide-react'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
@@ -23,6 +24,7 @@ interface MobileBottomNavProps {
     | 'safety'
     | 'timetable'
     | 'groups'
+    | 'history'
   onSelectTab: (
     tab:
       | 'map'
@@ -32,7 +34,8 @@ interface MobileBottomNavProps {
       | 'settings'
       | 'safety'
       | 'timetable'
-      | 'groups',
+      | 'groups'
+      | 'history',
   ) => void
   sosCount: number
 }
@@ -80,6 +83,11 @@ export function MobileBottomNav({ activeTab, onSelectTab, sosCount }: MobileBott
       id: 'safety' as const,
       label: 'Safety',
       icon: ShieldCheck,
+    },
+    {
+      id: 'history' as const,
+      label: 'History',
+      icon: History,
     },
   ]
 

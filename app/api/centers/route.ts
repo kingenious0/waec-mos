@@ -133,6 +133,8 @@ export async function GET(request: Request) {
       .from(schema.examinationCenters)
       .leftJoin(schema.districts, eq(schema.examinationCenters.districtId, schema.districts.id))
       .leftJoin(schema.regions, eq(schema.districts.regionId, schema.regions.id))
+      // Standalone technical institutes are out of operational scope.
+      .where(eq(schema.examinationCenters.excludedFromOps, false))
 
     const rawAssignments = await db
       .select({

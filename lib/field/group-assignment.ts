@@ -16,6 +16,7 @@ export interface GroupIdentity {
 export interface OfficerGroupMembership {
   id: string
   groupName?: string | null
+  groupId?: string | null
   regionId?: string | null
 }
 
@@ -38,6 +39,8 @@ export function officerBelongsToGroup(
   officer: OfficerGroupMembership,
   group: GroupIdentity
 ): boolean {
+  // Canonical membership first: a set group_id must match the group exactly.
+  if (officer.groupId) return officer.groupId === group.id
   if (!isSameGroupName(officer.groupName, group.name)) return false
   if (officer.regionId && group.regionId && officer.regionId !== group.regionId) return false
   return true

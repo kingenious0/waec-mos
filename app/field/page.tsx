@@ -18,6 +18,8 @@ import { ReportButton } from '@/components/field/ReportButton'
 import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
 import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
+import { VisitCheckInSheet } from '@/components/field/VisitCheckInSheet'
+import { MyHistory } from '@/components/field/MyHistory'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { logTelemetry } from '@/lib/telemetry'
 import { todayGmt } from '@/lib/field/group-assignment'
@@ -154,6 +156,8 @@ export default function FieldPage() {
   >([])
   const [teamMembers, setTeamMembers] = useState<TeamMemberPlan[] | null>(null)
   const [teamBusy, setTeamBusy] = useState<boolean>(false)
+  const [visitOpen, setVisitOpen] = useState<boolean>(false)
+  const [visitBusy, setVisitBusy] = useState<boolean>(false)
   const [rosterDate, setRosterDate] = useState<string>(() => todayGmt())
   const [teamMeta, setTeamMeta] = useState<{
     isLeader: boolean
@@ -602,76 +606,6 @@ export default function FieldPage() {
     return () => clearInterval(timer)
   }, [fetchPhotoRequest, refreshIntervalMs, session?.userId])
 
-  // Set a school for yourself — or, as a group leader, for a teammate —
-  // for the roster date being viewed (today or tomorrow).
-  const handleSetSchool = useCallback(
-    async (officerId: string, centerId: string, dateStr?: string) => {
-      if (!centerId || teamBusy) return
-      setTeamBusy(true)
-      const targetDate = dateStr || todayGmt()
-      try {
-        const res = await fetch('/api/field/plan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ officerId, centerId, date: targetDate }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          showToast('error', data.error || 'Could not save the school.')
-          return
-        }
-        showToast(
-          'success',
-          targetDate === todayGmt()
-            ? 'School saved. Check-in now uses this centre.'
-            : 'School saved for tomorrow.',
-        )
-        announceDataChanged()
-        if (targetDate === todayGmt()) void fetchAssignment(true)
-        void fetchTeam()
-      } catch {
-        showToast('error', 'Connection error while saving the school.')
-      } finally {
-        setTeamBusy(false)
-      }
-    },
-    [teamBusy, fetchAssignment, fetchTeam, showToast],
-  )
-
-  // Group leader: assign one school to the whole group for the viewed date.
-  const handleAssignAll = useCallback(
-    async (centerId: string, dateStr: string) => {
-      if (!centerId || teamBusy) return
-      setTeamBusy(true)
-      try {
-        const res = await fetch('/api/field/plan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ centerId, date: dateStr, all: true }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          showToast('error', data.error || 'Could not assign the whole group.')
-          return
-        }
-        showToast(
-          'success',
-          `Whole group assigned (${data.assigned ?? 'all'} officers).`,
-        )
-        announceDataChanged()
-        if (dateStr === todayGmt()) void fetchAssignment(true)
-        void fetchTeam()
-      } catch {
-        showToast('error', 'Connection error while assigning the group.')
-      } finally {
-        setTeamBusy(false)
-      }
-    },
-    [teamBusy, fetchAssignment, fetchTeam, showToast],
-  )
-
   // A leader can record why a teammate has no GPS proof. HQ still sees it as
   // unconfirmed until the officer taps "I'm here" or sends a photo.
   const handleMarkPresent = useCallback(
@@ -1094,7 +1028,6 @@ export default function FieldPage() {
   // Handle Duty Check-In (strictly persisted in Neon DB)
   // ---- Photo evidence: capture → burn watermark → upload ----
   const evidenceInputRef = useRef<HTMLInputElement>(null)
-  const [evidenceProof, setEvidenceProof] = useState<string | null>(null) // watermark text once stored
   const [evidenceBusy, setEvidenceBusy] = useState(false)
   const fulfillAfterUploadRef = useRef<string | null>(null)
 
@@ -1202,7 +1135,6 @@ export default function FieldPage() {
           showToast('error', data.error || 'Could not save the photo proof.')
           return
         }
-        setEvidenceProof(stampText)
         const requestToFulfill = fulfillAfterUploadRef.current
         fulfillAfterUploadRef.current = null
         if (requestToFulfill) {
@@ -1234,50 +1166,6 @@ export default function FieldPage() {
       fulfillPhotoRequest,
     ],
   )
-
-  const handleCheckIn = async () => {
-    if (!isInside || !session?.userId) return
-    if (isOffline) {
-      showToast('error', 'Network offline. Reconnect to verify and record your check-in.')
-      return
-    }
-
-    try {
-      const res = await fetch('/api/field/checkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          officerId: session.userId,
-          action: 'CHECK_IN',
-          lat: effectiveUserLat,
-          lng: effectiveUserLng,
-          distanceMeters: distanceMeters ?? 0,
-          battery: batteryLevel,
-          accuracyMeters: liveCoords?.accuracy,
-          isTestMode: false,
-        }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        showToast('error', data.error || 'Unable to verify check-in at this time.')
-        return
-      }
-      setIsCheckedIn(true)
-      setCheckInTimestamp(data.checkInTimeFormatted || 'Just now')
-      setShiftSeconds(0)
-      // Mirror the tap into the arrivals ledger so HQ sees the one-tap confirm
-      void fetch('/api/field/arrival', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ action: 'confirm' }),
-      }).catch(() => {})
-      showToast('success', 'Attendance verified on site and synced with Regional Command.')
-      void fetchAssignment(true)
-    } catch {
-      showToast('error', 'Connection error while submitting check-in.')
-    }
-  }
 
   // Handle Duty Check-Out (strictly persisted in Neon DB)
   const handleCheckOut = async () => {
@@ -1459,6 +1347,49 @@ export default function FieldPage() {
     }
   }
 
+  // Submit one inspection visit: centre + GPS + live photo. The server
+  // re-checks the geofence, matches the timetable paper and snapshots names.
+  const handleSubmitVisit = useCallback(
+    async (centerId: string, photoDataUrl: string) => {
+      if (!session?.userId || !liveCoords || visitBusy) return
+      setVisitBusy(true)
+      try {
+        const res = await fetch('/api/field/inspections', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            centerId,
+            lat: liveCoords.lat,
+            lng: liveCoords.lng,
+            accuracyM: liveCoords.accuracy,
+            photoDataUrl,
+          }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          showToast('error', data.error || 'Could not record your visit.')
+          return
+        }
+        setVisitOpen(false)
+        showToast(
+          'success',
+          data.visit?.matchedExamPaper
+            ? `Visit recorded — ${data.visit.matchedExamPaper}`
+            : 'Visit recorded. Thank you.',
+        )
+        announceDataChanged()
+        void fetchAssignment(true)
+        void fetchTeam()
+      } catch {
+        showToast('error', 'Connection error while recording your visit.')
+      } finally {
+        setVisitBusy(false)
+      }
+    },
+    [session?.userId, liveCoords, visitBusy, showToast, fetchAssignment, fetchTeam],
+  )
+
   // Persist Field Officer profile updates directly to Neon DB
   const handleSaveProfile = async (updated: Partial<SessionData>): Promise<boolean> => {
     if (!session?.userId) return false
@@ -1493,64 +1424,6 @@ export default function FieldPage() {
   const paperAssignment: PaperAssignment | null = assignment.paper
   const todayTimeline: TimelineItem[] = assignment.timeline
 
-  const evidenceDock = (
-    <div className="w-full">
-      <input
-        ref={evidenceInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        aria-hidden="true"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          e.target.value = ''
-          if (f) void handleEvidencePick(f)
-        }}
-      />
-      <button
-        type="button"
-        disabled={evidenceBusy}
-        onClick={() => evidenceInputRef.current?.click()}
-        className="w-full h-12 flex items-center justify-center gap-2 rounded-2xl bg-[#161B2E] hover:bg-[#20283F] border border-[#22263C] text-slate-200 hover:text-white text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-60"
-        title="Take a photo of the school with the official watermark burned in"
-      >
-        {evidenceBusy ? (
-          <>
-            <span
-              className="size-4 border-2 border-slate-400 border-t-white rounded-full animate-spin"
-              aria-hidden
-            />
-            <span>Saving photo…</span>
-          </>
-        ) : (
-          <>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-            <span>{evidenceProof ? 'Replace photo proof' : 'Take photo proof'}</span>
-          </>
-        )}
-      </button>
-      {evidenceProof && (
-        <p className="mt-1 text-xs text-emerald-400 flex items-center gap-1">
-          <span aria-hidden>✓</span> Evidence saved — watermarked with school, time &amp; date
-        </p>
-      )}
-    </div>
-  )
-
   // Honest empty state when nothing is on today — say what's next, in plain words.
   const emptyDutyCard =
     !isAssignmentLoading && !paperAssignment ? (
@@ -1583,23 +1456,23 @@ export default function FieldPage() {
     ) : null
 
   const todaySchoolCard = (
-    <TodaySchoolCard
-      selfOfficerId={session?.userId}
-      selfName={session?.name}
-      selfPlan={assignment.plan}
-      centerOptions={centerOptions}
-      members={teamMembers}
-      isLeader={teamMeta.isLeader || Boolean(session?.isGroupLeader)}
-      groupName={teamMeta.groupName || session?.group}
-      regionName={teamMeta.regionName || session?.region}
-      rosterDate={rosterDate}
-      onRosterDateChange={setRosterDate}
-      onSetSchool={handleSetSchool}
-      onAssignAll={handleAssignAll}
-      onMarkPresent={handleMarkPresent}
-      onRequestPhoto={handleRequestPhoto}
-      busy={teamBusy}
-    />
+    <>
+      <TodaySchoolCard
+        selfOfficerId={session?.userId}
+        selfName={session?.name}
+        selfPlan={assignment.plan}
+        members={teamMembers}
+        isLeader={teamMeta.isLeader || Boolean(session?.isGroupLeader)}
+        groupName={teamMeta.groupName || session?.group}
+        regionName={teamMeta.regionName || session?.region}
+        rosterDate={rosterDate}
+        onRosterDateChange={setRosterDate}
+        onMarkPresent={handleMarkPresent}
+        onRequestPhoto={handleRequestPhoto}
+        busy={teamBusy}
+      />
+      <MyHistory />
+    </>
   )
 
   const pendingArrival = assignment.today?.arrival
@@ -1660,6 +1533,19 @@ export default function FieldPage() {
       role="status"
       className="w-full rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2.5 flex flex-col gap-2"
     >
+      <input
+        ref={evidenceInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        aria-hidden="true"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void handleEvidencePick(f)
+        }}
+      />
       <div className="flex items-start gap-2">
         <Camera className="size-4 text-sky-300 shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
@@ -1829,13 +1715,12 @@ export default function FieldPage() {
             {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
               <button
                 type="button"
-                onClick={handleCheckIn}
+                onClick={() => setVisitOpen(true)}
                 className="h-12 w-full rounded-xl border border-white/10 bg-[#1E2B7B] text-sm font-semibold text-white transition hover:bg-[#28389E] cursor-pointer"
               >
                 Confirm — I&apos;m here
               </button>
             )}
-            {evidenceDock}
           </section>
 
           {/* Schedule — the card carries its own expand header */}
@@ -1857,7 +1742,7 @@ export default function FieldPage() {
                 distanceMeters={distanceMeters}
                 geofenceRadius={geofenceRadius}
                 isCheckedIn={isCheckedIn}
-                onCheckIn={handleCheckIn}
+                onCheckIn={() => setVisitOpen(true)}
                 onCheckOut={handleCheckOut}
               />
             </div>
@@ -1943,7 +1828,7 @@ export default function FieldPage() {
             {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
               <button
                 type="button"
-                onClick={handleCheckIn}
+                onClick={() => setVisitOpen(true)}
                 className="w-full h-11 rounded-xl bg-[#1E2B7B] hover:bg-[#28389E] text-xs font-semibold text-white transition cursor-pointer border border-white/10"
               >
                 Confirm — I&apos;m here
@@ -1954,11 +1839,10 @@ export default function FieldPage() {
               distanceMeters={distanceMeters}
               geofenceRadius={geofenceRadius}
               isCheckedIn={isCheckedIn}
-              onCheckIn={handleCheckIn}
+              onCheckIn={() => setVisitOpen(true)}
               onCheckOut={handleCheckOut}
             />
 
-            {evidenceDock}
 
             {flagEnabled('sos_alerts') ? (
               <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
@@ -1980,6 +1864,32 @@ export default function FieldPage() {
       {flagEnabled('sos_alerts') ? (
         <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="floating" />
       ) : null}
+
+      {/* Arrival check-in: centre + GPS + live photo → inspection record */}
+      <VisitCheckInSheet
+        open={visitOpen}
+        centers={centerOptions}
+        initialCenterId={
+          assignment.plan?.centerId ||
+          centerOptions.find((c) => c.id && c.code && activeVenue && c.code === activeVenue.code)?.id ||
+          null
+        }
+        defaultRegion={session?.region || undefined}
+        gps={
+          liveCoords
+            ? {
+                lat: liveCoords.lat,
+                lng: liveCoords.lng,
+                accuracyM: liveCoords.accuracy ?? null,
+                inside: isInside,
+                distanceM: distanceMeters,
+              }
+            : null
+        }
+        busy={visitBusy}
+        onClose={() => setVisitOpen(false)}
+        onSubmit={(centerId, photoDataUrl) => void handleSubmitVisit(centerId, photoDataUrl)}
+      />
 
       {/* Emergency SOS confirmation / stand-down */}
       <EmergencySosModal

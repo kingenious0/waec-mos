@@ -11,6 +11,7 @@ import { db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { roleKind } from '@/lib/auth/guard'
+import { loadOfficerGroup } from '@/lib/field/groups'
 
 export interface ActingUser {
   id: string
@@ -32,18 +33,38 @@ export async function canActOnOfficer(
       id: schema.user.id,
       isGroupLeader: schema.user.isGroupLeader,
       groupName: schema.user.groupName,
+      groupId: schema.user.groupId,
     })
     .from(schema.user)
     .where(and(eq(schema.user.id, caller.id)))
     .limit(1)
   const me = rows[0]
-  if (!me?.isGroupLeader || !me.groupName) return false
+  if (!me?.isGroupLeader) return false
 
   const targets = await db
-    .select({ groupName: schema.user.groupName })
+    .select({ groupName: schema.user.groupName, groupId: schema.user.groupId })
     .from(schema.user)
     .where(eq(schema.user.id, targetOfficerId))
     .limit(1)
+  const target = targets[0]
 
-  return Boolean(targets[0]?.groupName) && targets[0].groupName === me.groupName
+  // Canonical: both officers carry the same group_id and the caller leads it.
+  if (me.groupId && target?.groupId) {
+    if (me.groupId !== target.groupId) return false
+    const myGroup = await loadOfficerGroup(caller.id)
+    return Boolean(myGroup && myGroup.id === me.groupId && await callerLeadsGroup(caller.id, myGroup.id))
+  }
+
+  // Legacy fallback: same group_name string (pre-backfill rows).
+  return Boolean(me.groupName) && Boolean(target?.groupName) && target!.groupName === me.groupName
+}
+
+async function callerLeadsGroup(callerId: string, groupId: string): Promise<boolean> {
+  if (!db) return false
+  const rows = await db
+    .select({ leaderOfficerId: schema.fieldGroups.leaderOfficerId })
+    .from(schema.fieldGroups)
+    .where(eq(schema.fieldGroups.id, groupId))
+    .limit(1)
+  return rows[0]?.leaderOfficerId === callerId
 }

@@ -8,11 +8,6 @@ import {
   type TeamMemberPlan,
 } from '@/components/field/TodaySchoolCard'
 
-const CENTERS = [
-  { id: 'c1', name: 'Prempeh College', code: '001', region: 'Ashanti Region' },
-  { id: 'c2', name: 'Sunyani SHS', code: '002', region: 'Bono Region' },
-]
-
 function member(partial: Partial<TeamMemberPlan>): TeamMemberPlan {
   return {
     id: 'o1',
@@ -35,7 +30,7 @@ const LEADER = member({
   isSelf: true,
   phone: '0500000009',
 })
-const TEammate = member({
+const TEAMMATE = member({
   id: 'o2',
   name: 'Kofi Mensah',
   phone: '0500000002',
@@ -45,69 +40,69 @@ const TEammate = member({
     source: 'leader',
     assignedByRole: 'FIELD_OFFICER',
   },
+  arrival: {
+    at: '2026-11-29T07:54:00Z',
+    confirmedAt: '2026-11-29T07:55:00Z',
+    accuracyTier: 'solid',
+  },
 })
 
 afterEach(() => cleanup())
 
-describe('My Group roster (TodaySchoolCard)', () => {
-  it('leader sees Assign/Change + Assign all, member sees none', async () => {
+describe('My Group roster (verbal dispatch)', () => {
+  it('is read-only for leader and member alike — no Assign controls anywhere', async () => {
     const user = userEvent.setup()
-    const onSetSchool = vi.fn()
+    const onRosterDateChange = vi.fn()
     const view = render(
       <TodaySchoolCard
         selfOfficerId="lead"
         selfName="Leader Ama"
         selfPlan={null}
-        centerOptions={CENTERS}
-        members={[LEADER, TEammate]}
+        members={[LEADER, TEAMMATE]}
         isLeader
         groupName="Group 1"
         regionName="Ashanti Region"
-        onSetSchool={onSetSchool}
-        onAssignAll={() => {}}
+        rosterDate="2026-11-29"
+        onRosterDateChange={onRosterDateChange}
         onMarkPresent={() => {}}
       />,
     )
 
-    // Leader pill + You pill + guardrail (teammate assigned, self not yet)
     expect(screen.getByText('Leader Ama')).toBeTruthy()
     expect(screen.getByText('Leader')).toBeTruthy()
     expect(screen.getByText('You')).toBeTruthy()
-    expect(screen.getByText('Remember to assign a school to yourself.')).toBeTruthy()
-    expect(screen.getByText('Assign all')).toBeTruthy()
-    // Self row: Assign; teammate row: Change + source tag
-    expect(screen.getByRole('button', { name: /Assign school for Leader Ama/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Change school for Kofi Mensah/ })).toBeTruthy()
+    expect(screen.getByText('Prempeh College')).toBeTruthy()
     expect(screen.getByText('Assigned by Group Leader')).toBeTruthy()
+    expect(screen.getByText(/Arrived · 07:54/)).toBeTruthy()
 
-    // Picker opens from Assign, defaults to the group region
-    await user.click(screen.getByRole('button', { name: /Assign school for Leader Ama/ }))
-    expect(screen.getByText('Assign School — Leader Ama')).toBeTruthy()
-    expect(screen.queryByText('Sunyani SHS')).toBeNull()
-    await user.click(screen.getByRole('switch'))
-    expect(screen.getByText('Sunyani SHS')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /Sunyani SHS/ }))
-    expect(onSetSchool).toHaveBeenCalledWith('lead', 'c2', expect.any(String))
+    // Verbal dispatch: nobody assigns schools in the app.
+    expect(screen.queryByRole('button', { name: /Assign school/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Change school/ })).toBeNull()
+    expect(screen.queryByText('Assign all')).toBeNull()
+    expect(screen.queryByText('Remember to assign a school to yourself.')).toBeNull()
+
+    // Tap-to-call for teammates still works for the leader.
+    expect(screen.getByRole('link', { name: /Call Kofi Mensah/ })).toBeTruthy()
+
+    // Tomorrow switch still asks the parent for tomorrow's roster.
+    await user.click(screen.getByRole('button', { name: 'Tomorrow' }))
+    expect(onRosterDateChange).toHaveBeenCalledTimes(1)
 
     view.unmount()
     render(
       <TodaySchoolCard
         selfOfficerId="o2"
         selfName="Kofi Mensah"
-        selfPlan={TEammate.planned}
-        centerOptions={CENTERS}
-        members={[LEADER, TEammate]}
+        selfPlan={TEAMMATE.planned}
+        members={[{ ...LEADER, isSelf: false }, { ...TEAMMATE, isSelf: true }]}
         isLeader={false}
         groupName="Group 1"
         regionName="Ashanti Region"
-        onSetSchool={() => {}}
         onMarkPresent={() => {}}
       />,
     )
     expect(screen.queryByRole('button', { name: /Assign school/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Change school/ })).toBeNull()
-    expect(screen.queryByText('Assign all')).toBeNull()
-    // Read-only member can tap to call the leader
     expect(screen.getByRole('link', { name: /Call Leader Ama/ })).toBeTruthy()
   })
 })

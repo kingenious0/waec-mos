@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   CalendarDays,
   UsersRound,
+  History,
 } from 'lucide-react'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
@@ -26,6 +27,7 @@ interface AdminSidebarProps {
     | 'safety'
     | 'timetable'
     | 'groups'
+    | 'history'
   onSelectTab: (
     tab:
       | 'map'
@@ -35,7 +37,8 @@ interface AdminSidebarProps {
       | 'settings'
       | 'safety'
       | 'timetable'
-      | 'groups',
+      | 'groups'
+      | 'history',
   ) => void
   isCollapsed: boolean
   onToggleCollapse: () => void
@@ -103,6 +106,11 @@ export function AdminSidebar({
       id: 'safety' as const,
       label: 'Safety centre',
       icon: ShieldCheck,
+    },
+    {
+      id: 'history' as const,
+      label: 'History & Audit',
+      icon: History,
     },
   ]
 

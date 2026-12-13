@@ -25,6 +25,11 @@ export const user = pgTable('user', {
   phone: text('phone'),
   pin: text('pin'),
   groupName: text('group_name').default('Group 1'),
+  // Canonical group membership (field_groups). groupName is legacy display
+  // text kept in sync during transition; group_id is the source of truth.
+  // (Plain text here to avoid a user <-> field_groups inference cycle; the
+  // FK itself is created by the migration SQL.)
+  groupId: text('group_id'),
   isGroupLeader: boolean('is_group_leader').default(false),
   role: text('role').notNull().default('FIELD_OFFICER'), // SUPER_ADMIN, ADMIN, REGIONAL_COORD, SUPERVISOR, FIELD_OFFICER
   status: text('status').notNull().default('ACTIVE'), // ACTIVE, SUSPENDED, REVOKED, ARCHIVED
@@ -177,6 +182,9 @@ export const examinationCenters = pgTable('examination_centers', {
   geofenceRadiusMeters: integer('geofence_radius_meters').notNull().default(100),
   supervisorContact: text('supervisor_contact'),
   verificationStatus: text('verification_status').notNull().default('unverified'),
+  // Standalone technical/vocational institutes (NVTI/TVET only) are flagged
+  // and filtered out of every operational list; SHTS schools stay.
+  excludedFromOps: boolean('excluded_from_ops').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow(),
 })
 
@@ -189,6 +197,7 @@ export const operations = pgTable('operations', {
   startDate: timestamp('start_date').notNull(),
   endDate: timestamp('end_date').notNull(),
   status: text('status').notNull().default('ACTIVE'), // PLANNING, ACTIVE, COMPLETED, ARCHIVED
+  cycleType: text('cycle_type').notNull().default('WASSCE'), // BECE | WASSCE | NOVDEC | OTHER
   createdAt: timestamp('created_at').defaultNow(),
 })
 
@@ -442,6 +451,36 @@ export const evidencePhotos = pgTable('evidence_photos', {
   mimeType: text('mime_type').notNull(),
   photo: bytea('photo').notNull(),
   watermark: text('watermark').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Immutable inspection record — one row per officer visit, written at
+// check-in with DENORMALIZED snapshots (names/region/district/school/paper)
+// so later group transfers, swaps or renames never rewrite history.
+// Multiple visits per officer per day are independent rows.
+export const inspectionVisits = pgTable('inspection_visits', {
+  id: text('id').primaryKey(),
+  operationId: text('operation_id').references(() => operations.id, { onDelete: 'set null' }),
+  cycleType: text('cycle_type'),
+  officerId: text('officer_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  officerName: text('officer_name').notNull(),
+  groupId: text('group_id').references(() => fieldGroups.id, { onDelete: 'set null' }),
+  groupNameSnapshot: text('group_name_snapshot'),
+  leaderNameSnapshot: text('leader_name_snapshot'),
+  regionSnapshot: text('region_snapshot'),
+  districtSnapshot: text('district_snapshot'),
+  centerId: text('center_id').notNull().references(() => examinationCenters.id, { onDelete: 'cascade' }),
+  schoolName: text('school_name').notNull(),
+  schoolCode: text('school_code'),
+  matchedExamPaper: text('matched_exam_paper'),
+  sessionSlot: text('session_slot'),
+  gpsLat: decimal('gps_lat', { precision: 10, scale: 7 }),
+  gpsLng: decimal('gps_lng', { precision: 11, scale: 7 }),
+  gpsAccuracyM: integer('gps_accuracy_m'),
+  distanceM: integer('distance_m'),
+  geofenceStatus: text('geofence_status').notNull().default('INSIDE'), // INSIDE | OUTSIDE
+  photoId: text('photo_id').references(() => evidencePhotos.id, { onDelete: 'set null' }),
+  visitedAt: timestamp('visited_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

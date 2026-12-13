@@ -43,6 +43,7 @@ export async function loadOfficerGroup(officerId: string): Promise<OfficerGroup 
   const officerRows = await db
     .select({
       groupName: schema.user.groupName,
+      groupId: schema.user.groupId,
       regionId: schema.user.regionId,
     })
     .from(schema.user)
@@ -50,7 +51,10 @@ export async function loadOfficerGroup(officerId: string): Promise<OfficerGroup 
     .limit(1)
 
   const officer = officerRows[0]
-  const groupId = await resolveGroupId(officer?.groupName, officer?.regionId)
+  // Canonical membership is user.group_id; the legacy group_name match is
+  // only a fallback for rows not yet backfilled.
+  const groupId =
+    officer?.groupId || (await resolveGroupId(officer?.groupName, officer?.regionId))
   if (!groupId) return null
 
   const groupRows = await db

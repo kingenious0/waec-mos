@@ -144,75 +144,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unknown centre.' }, { status: 404 })
     }
 
-    // ── Assign-all (group leader): one school for the whole group ──────────
     if (parsed.data.all) {
-      const callerRows = await db
-        .select({
-          isGroupLeader: schema.user.isGroupLeader,
-          groupName: schema.user.groupName,
-        })
-        .from(schema.user)
-        .where(eq(schema.user.id, caller.id))
-        .limit(1)
-      const callerProfile = callerRows[0]
-      if (roleKind(caller.role) !== 'officer' || !callerProfile?.isGroupLeader || !callerProfile.groupName) {
-        return NextResponse.json(
-          { error: 'Only a group leader can assign the whole group.' },
-          { status: 403 },
-        )
-      }
-      const members = await db
-        .select({ id: schema.user.id })
-        .from(schema.user)
-        .where(
-          and(
-            eq(schema.user.role, 'FIELD_OFFICER'),
-            eq(schema.user.groupName, callerProfile.groupName),
-            eq(schema.user.isSystemOwner, false),
-          ),
-        )
-      let groupIdAll: string | null = null
-      const leaderGroup = await loadOfficerGroup(caller.id)
-      groupIdAll = leaderGroup?.id || null
-
-      for (const member of members) {
-        await db
-          .delete(schema.dailySchoolAssignments)
-          .where(
-            and(
-              eq(schema.dailySchoolAssignments.officerId, member.id),
-              eq(schema.dailySchoolAssignments.date, targetDate),
-            ),
-          )
-        await db.insert(schema.dailySchoolAssignments).values({
-          id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          groupId: groupIdAll,
-          officerId: member.id,
-          centerId,
-          date: targetDate,
-          assignedBy: caller.id,
-          source: member.id === caller.id ? 'officer' : 'leader',
-        })
-      }
-      await recordAuditLog({
-        actorId: caller.id,
-        actorName: caller.name,
-        actorRole: caller.role,
-        action: 'DUTY_SCHOOL_CHANGED',
-        entityType: 'daily_school_assignments',
-        entityId: centerId,
-        details: {
-          message: `${caller.name} assigned the whole group (${members.length} officers) to one school for ${targetDate}`,
-          centerId,
-          date: targetDate,
-          assignAll: true,
-        },
-      })
-      return NextResponse.json({ success: true, assigned: members.length, date: targetDate })
+      return NextResponse.json(
+        { error: 'Verbal dispatch: schools are set by officers themselves on arrival.' },
+        { status: 403 },
+      )
     }
 
-    // Who is being moved. An officer moves themselves — unless they are a
-    // group leader setting a teammate's school for the chosen date.
+    // Verbal dispatch: officers record only their OWN school selection.
+    // Leaders dispatch verbally in the morning — they no longer set
+    // teammates' schools in the app. Command roles keep an override path
+    // for support/corrections.
+    if (roleKind(caller.role) === 'officer' && requestedId !== caller.id) {
+      return NextResponse.json(
+        { error: 'Officers record only their own school. Leaders dispatch verbally.' },
+        { status: 403 },
+      )
+    }
     if (!(await canActOnOfficer(caller, requestedId))) {
       return NextResponse.json(
         { error: 'Only a group leader can set a teammate’s school.' },

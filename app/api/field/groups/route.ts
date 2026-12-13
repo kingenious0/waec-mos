@@ -106,6 +106,7 @@ export async function GET(request: Request) {
         .from(schema.examinationCenters)
         .innerJoin(schema.districts, eq(schema.districts.id, schema.examinationCenters.districtId))
         .innerJoin(schema.regions, eq(schema.regions.id, schema.districts.regionId))
+        .where(eq(schema.examinationCenters.excludedFromOps, false))
         .orderBy(asc(schema.regions.name), asc(schema.examinationCenters.centerName)),
 
       db
@@ -260,7 +261,13 @@ export async function POST(request: Request) {
     if (leader) {
       await db
         .update(schema.user)
-        .set({ groupName: d.name, regionId: d.regionId, isGroupLeader: true, updatedAt: new Date() })
+        .set({
+          groupName: d.name,
+          groupId: id,
+          regionId: d.regionId,
+          isGroupLeader: true,
+          updatedAt: new Date(),
+        })
         .where(eq(schema.user.id, leader.id))
     }
 
@@ -337,6 +344,7 @@ export async function PATCH(request: Request) {
       .select({
         id: schema.user.id,
         groupName: schema.user.groupName,
+        groupId: schema.user.groupId,
         regionId: schema.user.regionId,
       })
       .from(schema.user)
@@ -374,7 +382,12 @@ export async function PATCH(request: Request) {
     if (idsToSync.length > 0) {
       await db
         .update(schema.user)
-        .set({ groupName: nextName, regionId: nextRegionId, updatedAt: new Date() })
+        .set({
+          groupName: nextName,
+          groupId: d.id,
+          regionId: nextRegionId,
+          updatedAt: new Date(),
+        })
         .where(inArray(schema.user.id, idsToSync))
     }
 
@@ -438,6 +451,7 @@ export async function DELETE(request: Request) {
       .select({
         id: schema.user.id,
         groupName: schema.user.groupName,
+        groupId: schema.user.groupId,
         regionId: schema.user.regionId,
       })
       .from(schema.user)

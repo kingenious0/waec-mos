@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FieldGroupsPanel, type FieldGroupsToast } from '@/components/admin/groups/FieldGroupsPanel'
 
@@ -14,11 +14,7 @@ const OFFICERS: MemberFixture[] = [
   { id: 'o1', name: 'Elliot Paakow' },
   { id: 'o2', name: 'Ama Serwaa' },
   { id: 'o3', name: 'Nana Boateng' },
-]
-
-const CENTRES = [
-  { id: 'c1', name: 'Prempeh College', code: '001' },
-  { id: 'c2', name: 'Bensemanan SHS', code: '002' },
+  { id: 'o4', name: 'Yaw Darko' },
 ]
 
 function member(officer: MemberFixture) {
@@ -35,14 +31,6 @@ function member(officer: MemberFixture) {
   }
 }
 
-function inputValue(element: HTMLElement) {
-  return (element as HTMLSelectElement).value
-}
-
-function isDisabled(element: HTMLElement) {
-  return (element as HTMLButtonElement).disabled
-}
-
 function fakeResponse(data: unknown, ok = true) {
   return {
     ok,
@@ -53,34 +41,24 @@ function fakeResponse(data: unknown, ok = true) {
 
 interface Scenario {
   members: MemberFixture[]
-  assignments: Array<[officerId: string, centerId: string]>
-  failPost?: boolean
 }
 
 function createFetch(scenario: Scenario) {
-  const assignments = new Map(scenario.assignments)
-  const counts = { post: 0, delete: 0 }
+  const state = {
+    memberIds: new Set(scenario.members.map((m) => m.id)),
+    leaderId: null as string | null,
+    regionId: 'r1',
+    regionName: 'Ashanti',
+    transfers: [] as Array<Record<string, unknown>>,
+    memberCalls: [] as Array<Record<string, unknown>>,
+  }
 
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method || 'GET'
 
     if (url.startsWith('/api/field/groups?') && method === 'GET') {
-      const groupAssignments = scenario.members
-        .filter((officer) => assignments.has(officer.id))
-        .map((officer) => {
-          const centerId = assignments.get(officer.id) || ''
-          const centre = CENTRES.find((c) => c.id === centerId) || CENTRES[0]
-          return {
-            id: `a-${officer.id}`,
-            groupId: 'g1',
-            officerId: officer.id,
-            centerId,
-            centerName: centre.name,
-            centerCode: centre.code,
-            source: 'leader',
-          }
-        })
+      const members = OFFICERS.filter((o) => state.memberIds.has(o.id)).map(member)
       return fakeResponse({
         success: true,
         isLiveDb: true,
@@ -89,43 +67,44 @@ function createFetch(scenario: Scenario) {
           {
             id: 'g1',
             name: 'Group 1',
-            regionId: 'r1',
-            regionName: 'Ashanti',
-            leaderOfficerId: null,
-            leaderName: null,
-            members: scenario.members.map(member),
-            assignments: groupAssignments,
+            regionId: state.regionId,
+            regionName: state.regionName,
+            leaderOfficerId: state.leaderId,
+            leaderName: OFFICERS.find((o) => o.id === state.leaderId)?.name || null,
+            members,
+            assignments: [],
           },
         ],
-        regions: [{ id: 'r1', name: 'Ashanti', code: 'ASH' }],
-        officers: scenario.members.map(member),
-        centers: CENTRES.map((centre) => ({ ...centre, regionId: 'r1', regionName: 'Ashanti' })),
+        regions: [
+          { id: 'r1', name: 'Ashanti Region', code: 'AR' },
+          { id: 'r2', name: 'Eastern Region', code: 'ER' },
+        ],
+        officers: OFFICERS.map(member),
+        centers: [],
       })
     }
 
-    if (url === '/api/field/groups/assignments' && method === 'POST') {
-      counts.post += 1
-      if (scenario.failPost) return fakeResponse({ error: 'Could not save the school assignment.' }, false)
-      const body = JSON.parse(String(init?.body)) as {
-        officerId?: string
-        centerId: string
-      }
-      if (body.officerId) assignments.set(body.officerId, body.centerId)
-      else scenario.members.forEach((officer) => assignments.set(officer.id, body.centerId))
+    if (url === '/api/field/groups/members' && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      state.memberCalls.push(body)
+      if (body.action === 'add') state.memberIds.add(String(body.officerId))
+      if (body.action === 'remove') state.memberIds.delete(String(body.officerId))
+      if (body.action === 'make-leader') state.leaderId = String(body.officerId)
       return fakeResponse({ success: true })
     }
 
-    if (url.startsWith('/api/field/groups/assignments?') && method === 'DELETE') {
-      counts.delete += 1
-      const officerId = new URL(url, 'http://localhost').searchParams.get('officerId')
-      if (officerId) assignments.delete(officerId)
+    if (url === '/api/field/groups/transfer' && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      state.transfers.push(body)
+      state.regionId = String(body.toRegionId)
+      state.regionName = body.toRegionId === 'r2' ? 'Eastern Region' : 'Ashanti Region'
       return fakeResponse({ success: true })
     }
 
     return fakeResponse({ error: 'Unexpected request' }, false)
   })
 
-  return { fetchMock, assignments, counts }
+  return { fetchMock, state }
 }
 
 async function renderPanel(scenario: Scenario) {
@@ -134,20 +113,12 @@ async function renderPanel(scenario: Scenario) {
   const toasts: FieldGroupsToast[] = []
   const view = render(<FieldGroupsPanel onToast={(toast) => toasts.push(toast)} />)
   const user = userEvent.setup()
-  // Groups are compact summary cards now: open the drawer, then the schools tab.
   const opener = await screen.findByRole(
     'button',
     { name: /Manage Team & Schools/ },
     { timeout: 5000 },
   )
-  await user.click(opener)
-  await user.click(screen.getByRole('tab', { name: /Daily School Assignment/ }))
-  await screen.findByRole(
-    'combobox',
-    { name: /Choose one school for the whole Group 1/ },
-    { timeout: 5000 },
-  )
-  return { ...view, ...harness, toasts, user }
+  return { ...view, ...harness, toasts, user, opener }
 }
 
 beforeAll(() => {
@@ -166,169 +137,62 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Field groups school assignment panel', () => {
-  it('disables Save until the chosen school differs from the saved school', async () => {
-    const { user } = await renderPanel({
+describe('Field groups drawer (verbal dispatch)', () => {
+  it('keeps the grid compact and opens an officers-only drawer', async () => {
+    const { user, opener } = await renderPanel({
       members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
     })
-
-    const unsavedSave = screen.getByRole('button', {
-      name: 'Save school for Ama Serwaa',
-    })
-    expect(isDisabled(unsavedSave)).toBe(true)
-
-    await user.click(screen.getByRole('button', { name: 'Change school for Elliot Paakow' }))
-    const savedSelect = screen.getByRole('combobox', { name: 'School for Elliot Paakow' })
-    expect(inputValue(savedSelect)).toBe('c1')
-    expect(
-      isDisabled(screen.getByRole('button', { name: 'Save school for Elliot Paakow' })),
-    ).toBe(true)
-
-    await user.selectOptions(savedSelect, 'c2')
-    expect(
-      isDisabled(screen.getByRole('button', { name: 'Save school for Elliot Paakow' })),
-    ).toBe(false)
-  })
-
-  it('sends one request for a double click on Save', async () => {
-    const { counts, user } = await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1], OFFICERS[2]],
-      assignments: [['o1', 'c1']],
-    })
-    const select = screen.getByRole('combobox', { name: 'School for Ama Serwaa' })
-    await user.selectOptions(select, 'c2')
-    const save = screen.getByRole('button', { name: 'Save school for Ama Serwaa' })
-
-    fireEvent.click(save)
-    fireEvent.click(save)
-    await waitFor(() => expect(counts.post).toBe(1))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(counts.post).toBe(1)
-  })
-
-  it('closes and returns focus to the opener after the last officer is saved', async () => {
-    const { user } = await renderPanel({
-      members: [OFFICERS[0]],
-      assignments: [],
-    })
-    const opener = screen.getByRole('button', { name: /Manage Team & Schools/ })
-    await user.selectOptions(screen.getByRole('combobox', { name: 'School for Elliot Paakow' }), 'c1')
-    await user.click(screen.getByRole('button', { name: 'Save school for Elliot Paakow' }))
-
-    await waitFor(() =>
-      expect(screen.queryByRole('combobox', { name: /Choose one school for the whole/ })).toBeNull(),
-    )
-    await waitFor(() => expect(document.activeElement).toBe(opener))
-  })
-
-  it('stays open and focuses the next officer when someone still needs a school', async () => {
-    const { user } = await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1], OFFICERS[2]],
-      assignments: [['o1', 'c1']],
-    })
-    await user.selectOptions(screen.getByRole('combobox', { name: 'School for Ama Serwaa' }), 'c2')
-    await user.click(screen.getByRole('button', { name: 'Save school for Ama Serwaa' }))
-
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('combobox', { name: 'School for Nana Boateng' }),
-      ),
-    )
-    expect(screen.getByRole('combobox', { name: /Choose one school for the whole/ })).toBeTruthy()
-  })
-
-  it('keeps the entered school and shows Try again when the save fails', async () => {
-    const { toasts, user } = await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
-      failPost: true,
-    })
-    const select = screen.getByRole('combobox', { name: 'School for Ama Serwaa' })
-    await user.selectOptions(select, 'c2')
-    await user.click(screen.getByRole('button', { name: 'Save school for Ama Serwaa' }))
-
-    expect(await screen.findByText("Couldn't save. Check your connection.")).toBeTruthy()
-    expect(inputValue(select)).toBe('c2')
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
-    expect(toasts).toHaveLength(0)
-  })
-
-  it('Undo restores the previous school through the API', async () => {
-    const { assignments, counts, toasts, user } = await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
-    })
-    await user.selectOptions(screen.getByRole('combobox', { name: 'School for Ama Serwaa' }), 'c2')
-    await user.click(screen.getByRole('button', { name: 'Save school for Ama Serwaa' }))
-
-    await waitFor(() => expect(toasts.some((toast) => /Undo/.test(toast.message))).toBe(true))
-    const undoToast = toasts.find((toast) => /Undo/.test(toast.message))
-    undoToast?.action?.onClick()
-    await waitFor(() => expect(counts.delete).toBe(1))
-    expect(assignments.has('o2')).toBe(false)
-
-    // Saving the last officer closed the drawer; reopen it — the row is
-    // back to unassigned after Undo.
-    await user.click(screen.getByRole('button', { name: /Manage Team & Schools/ }))
-    await waitFor(() =>
-      expect(inputValue(screen.getByRole('combobox', { name: 'School for Ama Serwaa' }))).toBe(''),
-    )
-  })
-
-  it('asks before leaving an unsaved row and keeps the edit on Stay', async () => {
-    const { user } = await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
-    })
-    const select = screen.getByRole('combobox', { name: 'School for Ama Serwaa' })
-    await user.selectOptions(select, 'c2')
-    await user.click(screen.getByRole('button', { name: /Close Group 1/ }))
-
-    expect(await screen.findByText('Leave without saving?')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Stay' }))
-    expect(inputValue(screen.getByRole('combobox', { name: 'School for Ama Serwaa' }))).toBe('c2')
-  })
-
-  it('supports keyboard-only open, Escape and focus restoration', async () => {
-    await renderPanel({
-      members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
-    })
-    const user = userEvent.setup()
-    await user.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(screen.queryByRole('combobox', { name: /Choose one school for the whole/ })).toBeNull(),
-    )
-
-    const opener = screen.getByRole('button', { name: /Manage Team & Schools/ })
-    await waitFor(() => expect(document.activeElement).toBe(opener))
-    await user.keyboard('{Enter}')
-    expect(screen.getByRole('combobox', { name: 'School for Ama Serwaa' })).toBeTruthy()
-    expect(screen.getByRole('status')).toBeTruthy()
-  })
-
-  it('keeps the grid compact: no officer or school controls until the drawer opens', async () => {
-    const harness = createFetch({
-      members: [OFFICERS[0], OFFICERS[1]],
-      assignments: [['o1', 'c1']],
-    })
-    vi.stubGlobal('fetch', harness.fetchMock)
-    const user = userEvent.setup()
-    render(<FieldGroupsPanel onToast={() => {}} />)
-
-    // Summary card: progress pill + CTA only, no expanded lists.
-    expect(await screen.findByText('1/2 assigned')).toBeTruthy()
+    expect(screen.getByText('Group 1')).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: /Choose an officer to add/ })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'School for Ama Serwaa' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: /Manage Team & Schools/ }))
-    expect(screen.getByRole('tab', { name: /Officers & Leader/ })).toBeTruthy()
-    expect(screen.getByText('Officers in this group')).toBeTruthy()
+    await user.click(opener)
+    expect(await screen.findByText('Officers in this group')).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /Daily School Assignment/ })).toBeNull()
+    expect(screen.getByText('Transfer whole group')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: /Choose an officer to add/ })).toBeTruthy()
+  })
+
+  it('adds an officer and makes a leader through the members API', async () => {
+    const { user, opener, state } = await renderPanel({
+      members: [OFFICERS[0], OFFICERS[1]],
+    })
+    await user.click(opener)
+    await screen.findByText('Officers in this group')
+
+    const addSelect = screen.getByRole('combobox', { name: /Choose an officer to add/ })
+    await user.selectOptions(addSelect, 'o3')
+    await user.click(screen.getByRole('button', { name: 'Add officer' }))
+    await waitFor(() =>
+      expect(state.memberCalls.some((c) => c.action === 'add' && c.officerId === 'o3')).toBe(true),
+    )
+
+    await user.click(screen.getAllByRole('button', { name: 'Make leader' })[0])
+    await waitFor(() =>
+      expect(state.memberCalls.some((c) => c.action === 'make-leader')).toBe(true),
+    )
+  })
+
+  it('transfers the whole group to another region after confirmation', async () => {
+    const { user, opener, state } = await renderPanel({
+      members: [OFFICERS[0], OFFICERS[1]],
+    })
+    await user.click(opener)
+    await screen.findByText('Transfer whole group')
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: /Destination region/ }),
+      'r2',
+    )
+    await user.click(screen.getByRole('button', { name: 'Transfer group' }))
+    // Confirm dialog's own button (last of the two same-named buttons).
+    const confirmButtons = await screen.findAllByRole('button', { name: 'Transfer group' })
+    await user.click(confirmButtons[confirmButtons.length - 1])
+    await waitFor(() => expect(state.transfers.length).toBe(1))
+    expect(state.transfers[0]).toMatchObject({ groupId: 'g1', toRegionId: 'r2' })
   })
 
   it('hides the 3-step guide once groups exist, behind the How groups work toggle', async () => {
-    const harness = createFetch({ members: [OFFICERS[0]], assignments: [] })
+    const harness = createFetch({ members: [OFFICERS[0]] })
     vi.stubGlobal('fetch', harness.fetchMock)
     const user = userEvent.setup()
     render(<FieldGroupsPanel onToast={() => {}} />)
@@ -337,11 +201,10 @@ describe('Field groups school assignment panel', () => {
     expect(screen.queryByText('Create the group')).toBeNull()
     await user.click(screen.getByRole('button', { name: /How groups work/ }))
     expect(screen.getByText('Create the group')).toBeTruthy()
-    expect(screen.getByText('Pick the schools')).toBeTruthy()
   })
 
-  it('closes an empty group drawer immediately — nothing to finish first', async () => {
-    const harness = createFetch({ members: [], assignments: [] })
+  it('closes an empty group drawer immediately with Escape', async () => {
+    const harness = createFetch({ members: [] })
     vi.stubGlobal('fetch', harness.fetchMock)
     const user = userEvent.setup()
     render(<FieldGroupsPanel onToast={() => {}} />)
@@ -349,12 +212,11 @@ describe('Field groups school assignment panel', () => {
     await user.click(
       await screen.findByRole('button', { name: /Manage Team & Schools/ }),
     )
-    expect(screen.getByText('No officers added yet. Choose one below to add them to Group 1.')).toBeTruthy()
+    expect(
+      await screen.findByText('No officers added yet. Choose one below to add them to Group 1.'),
+    ).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: /Close Group 1/ }))
-    await waitFor(() =>
-      expect(screen.queryByText('Officers in this group')).toBeNull(),
-    )
-    expect(screen.queryByText('Leave without saving?')).toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByText('Officers in this group')).toBeNull())
   })
 })

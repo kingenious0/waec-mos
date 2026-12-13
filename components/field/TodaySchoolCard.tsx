@@ -13,10 +13,6 @@ import {
 import { PRESENT_REASONS } from '@/lib/field/present-reasons'
 import { PROOF_REQUEST_REASONS } from '@/lib/field/proof-reasons'
 import { formatRegionLabel } from '@/lib/region-name'
-import {
-  SchoolPickerSheet,
-  type PickerCenter,
-} from '@/components/field/SchoolPickerSheet'
 
 export interface TeamMemberPlan {
   id: string
@@ -41,7 +37,6 @@ export interface TodaySchoolCardProps {
   selfOfficerId?: string | null
   selfName?: string
   selfPlan: { centerId: string; centerName: string | null; source: string } | null
-  centerOptions: PickerCenter[]
   /** Group board — present only when the caller may see their group. */
   members?: TeamMemberPlan[] | null
   isLeader?: boolean
@@ -50,8 +45,6 @@ export interface TodaySchoolCardProps {
   /** Roster date being viewed (YYYY-MM-DD, GMT). Defaults to today. */
   rosterDate?: string
   onRosterDateChange?: (date: string) => void
-  onSetSchool: (officerId: string, centerId: string, date?: string) => void
-  onAssignAll?: (centerId: string, date: string) => void
   onMarkPresent: (officerId: string, reason: string) => void
   /** Group leader only — ask one teammate for a single watermarked photo. */
   onRequestPhoto?: (officerId: string, reason: string) => void
@@ -128,33 +121,27 @@ function initialsOf(name: string): string {
 }
 
 /**
- * My Group roster — every officer in the group, their school for the viewed
- * date, and (for the group leader) Assign/Change controls opening the
- * searchable school-picker sheet. Regular members see a read-only roster
- * with tap-to-call; nobody can reassign anybody else's school.
+ * My Group roster — every officer in the group and the school they are
+ * currently planned at. Verbal dispatch: schools are NOT assigned in the
+ * app; officers record their own visits at check-in. Read-only for
+ * everyone, with tap-to-call.
  */
 export function TodaySchoolCard({
   selfOfficerId,
   selfName,
   selfPlan,
-  centerOptions,
   members = null,
   isLeader = false,
   groupName,
   regionName,
   rosterDate,
   onRosterDateChange,
-  onSetSchool,
-  onAssignAll,
   onMarkPresent,
   onRequestPhoto,
   busy = false,
 }: TodaySchoolCardProps) {
   const [reasonByOfficer, setReasonByOfficer] = useState<Record<string, string>>({})
   const [proofReasonByOfficer, setProofReasonByOfficer] = useState<Record<string, string>>({})
-  const [picker, setPicker] = useState<
-    { kind: 'officer'; officerId: string; officerName: string } | { kind: 'all' } | null
-  >(null)
 
   const today = todayGmtString()
   const tomorrow = tomorrowGmtString()
@@ -178,23 +165,7 @@ export function TodaySchoolCard({
           },
         ]
 
-  if (centerOptions.length === 0) return null
-
-  const selfRow = rows.find((m) => m.isSelf)
-  const othersAssigned = rows.some((m) => !m.isSelf && Boolean(m.planned))
-  const showSelfReminder = isLeader && Boolean(selfRow && !selfRow.planned) && othersAssigned
   const canToggleDate = Boolean(onRosterDateChange) && members !== null
-
-  const closePicker = () => setPicker(null)
-  const handlePick = (centerId: string) => {
-    if (!picker) return
-    if (picker.kind === 'all') {
-      onAssignAll?.(centerId, viewedDate)
-    } else {
-      onSetSchool(picker.officerId, centerId, viewedDate)
-    }
-    closePicker()
-  }
 
   return (
     <section
@@ -243,28 +214,8 @@ export function TodaySchoolCard({
               ))}
             </div>
           )}
-          {isLeader && members && members.length > 1 && onAssignAll && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setPicker({ kind: 'all' })}
-              className="min-h-9 px-2 text-xs font-semibold text-sky-400 hover:text-sky-300 disabled:opacity-50 cursor-pointer"
-            >
-              Assign all
-            </button>
-          )}
         </div>
       </div>
-
-      {showSelfReminder && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200"
-        >
-          <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-          Remember to assign a school to yourself.
-        </p>
-      )}
 
       <ul className="divide-y divide-[#1E2438]">
         {rows.map((m) => {
@@ -321,20 +272,7 @@ export function TodaySchoolCard({
                   ) : (
                     <p className="text-xs font-medium text-amber-300">No school assigned</p>
                   )}
-                  {isLeader ? (
-                    <button
-                      type="button"
-                      disabled={busy || !m.id}
-                      onClick={() =>
-                        setPicker({ kind: 'officer', officerId: m.id, officerName: m.name })
-                      }
-                      aria-label={`${m.planned ? 'Change' : 'Assign'} school for ${m.name}`}
-                      className="mt-0.5 min-h-9 px-1 text-xs font-semibold text-sky-400 hover:text-sky-300 disabled:opacity-50 cursor-pointer"
-                    >
-                      {m.planned ? 'Change' : 'Assign'}
-                    </button>
-                  ) : (
-                    m.phone && (
+                  {!m.isSelf && m.phone && (
                       <a
                         href={`tel:${m.phone}`}
                         aria-label={`Call ${m.name}`}
@@ -342,7 +280,6 @@ export function TodaySchoolCard({
                       >
                         <Phone className="size-4" aria-hidden="true" />
                       </a>
-                    )
                   )}
                 </div>
               </div>
@@ -410,29 +347,9 @@ export function TodaySchoolCard({
       <p className="flex items-start gap-1.5 text-xs leading-snug text-slate-500">
         <TriangleAlert className="size-3 shrink-0 mt-px text-slate-600" />
         {isLeader
-          ? 'Schools you set here update your team’s screens right away. Marking someone present by hand records your name and the reason — HQ sees it as unconfirmed until the officer taps “I’m here” or sends a photo.'
-          : 'Your school is set by your group leader or HQ. If it looks wrong, call your leader from the list above.'}
+          ? 'Schools are dispatched verbally each morning — officers record their own visits. Marking someone present by hand records your name and the reason.'
+          : 'Your leader dispatches schools verbally each morning. If yours looks wrong, call your leader from the list above.'}
       </p>
-
-      <SchoolPickerSheet
-        open={picker !== null}
-        title={
-          picker?.kind === 'all'
-            ? 'Assign all to one school'
-            : `Assign School — ${picker?.kind === 'officer' ? picker.officerName : ''}`
-        }
-        subtitle={
-          isTodayView
-            ? (regionName ? `${formatRegionLabel(regionName)} · today` : 'Today')
-            : (regionName ? `${formatRegionLabel(regionName)} · tomorrow` : 'Tomorrow')
-        }
-        centers={centerOptions}
-        defaultRegion={regionName || undefined}
-        busy={busy}
-        onClose={closePicker}
-        onPick={handlePick}
-      />
-
     </section>
   )
 }

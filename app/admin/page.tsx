@@ -89,6 +89,8 @@ import {
   formatWaitingSince,
 } from '@/lib/day-time'
 import { SystemSettingsTab } from '@/components/admin/settings/SystemSettingsTab'
+import { CycleResetSection } from '@/components/admin/settings/CycleResetSection'
+import { HistoryPanel } from '@/components/admin/history/HistoryPanel'
 import { SafetyCenter } from '@/components/admin/safety/SafetyCenter'
 import { TimetablePanel } from '@/components/admin/timetable/TimetablePanel'
 import {
@@ -217,7 +219,15 @@ export default function AdminPage() {
   const [session, setSession] = useState<SessionData | null>(null)
 
   const [activeTab, setActiveTab] = useState<
-    'map' | 'directory' | 'centers' | 'incidents' | 'settings' | 'safety' | 'timetable' | 'groups'
+    | 'map'
+    | 'directory'
+    | 'centers'
+    | 'incidents'
+    | 'settings'
+    | 'safety'
+    | 'timetable'
+    | 'groups'
+    | 'history'
   >('map')
 
   // If the developer publishes a module off while an admin is sitting on its
@@ -374,6 +384,8 @@ export default function AdminPage() {
         return 'Examination timetable'
       case 'groups':
         return 'Field groups'
+      case 'history':
+        return 'History & Audit Trail'
       default:
         return 'Live map'
     }
@@ -711,6 +723,44 @@ export default function AdminPage() {
     centerStatusFilter,
     centerSearchQuery,
   ])
+
+  // Hierarchical drill-down for the centres list: Region -> District -> School.
+  const groupedCenters = useMemo(() => {
+    const sorted = [...filteredCenters].sort((a, b) => {
+      const ra = formatRegionLabel(a.regionName || '')
+      const rb = formatRegionLabel(b.regionName || '')
+      if (ra !== rb) return ra.localeCompare(rb)
+      const da = a.districtName || ''
+      const dbName = b.districtName || ''
+      if (da !== dbName) return da.localeCompare(dbName)
+      return a.name.localeCompare(b.name)
+    })
+    const regions: Array<{
+      label: string
+      count: number
+      districts: Array<{
+        name: string
+        entries: Array<{ center: ExamCenter; index: number }>
+      }>
+    }> = []
+    sorted.forEach((center, index) => {
+      const regionLabel = formatRegionLabel(center.regionName || '') || 'No region set'
+      const districtName = center.districtName || 'No district set'
+      let regionGroup = regions.find((r) => r.label === regionLabel)
+      if (!regionGroup) {
+        regionGroup = { label: regionLabel, count: 0, districts: [] }
+        regions.push(regionGroup)
+      }
+      regionGroup.count++
+      let districtGroup = regionGroup.districts.find((d) => d.name === districtName)
+      if (!districtGroup) {
+        districtGroup = { name: districtName, entries: [] }
+        regionGroup.districts.push(districtGroup)
+      }
+      districtGroup.entries.push({ center, index })
+    })
+    return regions
+  }, [filteredCenters])
 
   const totalCriticalSosCount = Math.max(activeSosCount, criticalSosIncidents.length)
   const defaultRadiusMeters = parseGeofenceRadiusMeters(systemSettings.geofenceRadius)
@@ -3009,8 +3059,22 @@ export default function AdminPage() {
                       </div>
                     )}
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
-                    {filteredCenters.map((center, index) => {
+                  <div className="space-y-6">
+                    {groupedCenters.map((regionGroup) => (
+                      <div key={regionGroup.label} className="space-y-3">
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                          {regionGroup.label}
+                          <span className="text-xs font-medium text-slate-500">
+                            {regionGroup.count} {regionGroup.count === 1 ? 'centre' : 'centres'}
+                          </span>
+                        </h3>
+                        {regionGroup.districts.map((districtGroup) => (
+                          <div key={districtGroup.name} className="space-y-2">
+                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                              {districtGroup.name}
+                            </h4>
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
+                              {districtGroup.entries.map(({ center, index }) => {
                       const hasOpenInc = (center.openIncidentsCount || 0) > 0
                       const atCentre = officersAtCentreByCode[center.code || ''] || 0
                       const assigned = center.totalMonitors || 0
@@ -3173,7 +3237,12 @@ export default function AdminPage() {
                           </div>
                         </div>
                       )
-                    })}
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                   </div>
                   </>
                 )}
@@ -3340,16 +3409,24 @@ export default function AdminPage() {
           {/* TAB 8: SYSTEM SETTINGS VIEW */}
           {/* ========================================================= */}
           {activeTab === 'settings' && (
-            <SystemSettingsTab
-              initialSettings={systemSettings}
-              session={session}
-              onSave={(saved) => {
-                setSystemSettings(saved)
-                loadDashboardData(true)
-              }}
-              onFeedback={setFeedback}
-            />
+            <>
+              <SystemSettingsTab
+                initialSettings={systemSettings}
+                session={session}
+                onSave={(saved) => {
+                  setSystemSettings(saved)
+                  loadDashboardData(true)
+                }}
+                onFeedback={setFeedback}
+              />
+              <CycleResetSection
+                onFeedback={setFeedback}
+                onReset={() => loadDashboardData(true)}
+              />
+            </>
           )}
+
+          {activeTab === 'history' && <HistoryPanel />}
         </main>
 
         <MobileBottomNav
