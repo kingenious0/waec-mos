@@ -74,7 +74,7 @@ export function FieldHeader({ session, gpsState = 'searching', onOpenProfile }: 
     <header className="flex h-16 w-full shrink-0 items-center justify-between gap-3 border-b border-[#1A2035] bg-[#0A0D18] px-4 font-sans select-none">
       <div className="min-w-0">
         <p className="text-xl font-semibold leading-tight text-white">Today</p>
-        <p className="flex items-center gap-1.5 truncate text-sm leading-tight text-slate-400">
+        <p className="flex items-center gap-1.5 truncate text-xs leading-tight text-slate-400">
           <span className="truncate">{subParts.join(' · ')}</span>
           {isLeader && (
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-xs font-bold text-amber-300">
@@ -87,7 +87,7 @@ export function FieldHeader({ session, gpsState = 'searching', onOpenProfile }: 
 
       <div className="flex shrink-0 items-center gap-2.5">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-sm font-medium ${chip.wrapClass}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium ${chip.wrapClass}`}
           role="status"
           aria-label={`Location: ${chip.label}`}
         >

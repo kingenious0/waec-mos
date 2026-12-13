@@ -331,6 +331,14 @@ export async function GET(request: Request) {
     const todayArrival = todayEvents.find((e) => e.kind === 'ARRIVAL') || null
     const todayDeparture = todayEvents.find((e) => e.kind === 'DEPARTURE') || null
 
+    // A human-confirmed arrival counts as checked in even without a shift
+    // assignment row (verbal-dispatch officers have a plan, not a deployment).
+    // Any confirmed ARRIVAL today counts — later auto-detect arrivals are
+    // unconfirmed pings and must not mask the human confirmation.
+    const humanCheckedIn =
+      todayEvents.some((e) => e.kind === 'ARRIVAL' && Boolean(e.confirmedAt)) && !todayDeparture
+    const effectiveCheckedIn = isCheckedIn || humanCheckedIn
+
     // SOS flag from the user row.
     const userRows = await db
       .select({ isSosActive: schema.user.isSosActive })
@@ -358,12 +366,19 @@ export async function GET(request: Request) {
       timeline: buildTimeline(papers),
       arriveBy,
       nextPaper,
-      isCheckedIn,
-      assignmentStatus: latestAssignment[0]?.status || (isDeployed ? 'PENDING' : 'UNASSIGNED'),
-      checkInTimeIso: isCheckedIn && checkInDate ? checkInDate.toISOString() : null,
+      isCheckedIn: effectiveCheckedIn,
+      assignmentStatus:
+        latestAssignment[0]?.status || (effectiveCheckedIn ? 'ON_SITE' : isDeployed ? 'PENDING' : 'UNASSIGNED'),
+      checkInTimeIso:
+        effectiveCheckedIn && (checkInDate || todayArrival?.serverTime)
+          ? (checkInDate || todayArrival!.serverTime).toISOString()
+          : null,
       checkInTimeFormatted:
-        isCheckedIn && checkInDate
-          ? checkInDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' GMT'
+        effectiveCheckedIn && (checkInDate || todayArrival?.serverTime)
+          ? (checkInDate || todayArrival!.serverTime).toLocaleTimeString('en-GB', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }) + ' GMT'
           : null,
       isSosActive: Boolean(userRows[0]?.isSosActive),
       refreshIntervalMs,
