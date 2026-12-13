@@ -199,7 +199,7 @@ export function HistoryPanel() {
         styles: { fontSize: 8 },
         headStyles: { fillColor: [30, 43, 123] },
       })
-      const pages = doc.getNumberOfPages()
+      const pages = doc.internal.getNumberOfPages()
       for (let i = 1; i <= pages; i++) {
         doc.setPage(i)
         doc.setFontSize(9)
