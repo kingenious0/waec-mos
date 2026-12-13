@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
+import { loadOfficerGroup } from '@/lib/field/groups'
 
 const assigner = alias(schema.user, 'assigner')
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -50,6 +51,18 @@ export async function GET(request: Request) {
     const isLeader = Boolean(profile?.isGroupLeader)
     const groupName = profile?.groupName || null
 
+    // Membership scope: canonical group_id first, legacy group_name rows
+    // (not yet backfilled) as a union fallback, else just the caller.
+    const myGroup = await loadOfficerGroup(caller.id)
+    const canonicalGroupId = myGroup?.id || null
+    const membership: Array<ReturnType<typeof eq> | ReturnType<typeof and>> = []
+    if (canonicalGroupId) membership.push(eq(schema.user.groupId, canonicalGroupId))
+    if (groupName) {
+      membership.push(
+        and(isNull(schema.user.groupId), eq(schema.user.groupName, groupName)),
+      )
+    }
+
     const scope = await db
       .select({
         id: schema.user.id,
@@ -61,17 +74,11 @@ export async function GET(request: Request) {
       })
       .from(schema.user)
       .where(
-        groupName
-          ? and(
-              eq(schema.user.role, 'FIELD_OFFICER'),
-              eq(schema.user.groupName, groupName),
-              eq(schema.user.isSystemOwner, false),
-            )
-          : and(
-              eq(schema.user.role, 'FIELD_OFFICER'),
-              eq(schema.user.id, caller.id),
-              eq(schema.user.isSystemOwner, false),
-            )
+        and(
+          eq(schema.user.role, 'FIELD_OFFICER'),
+          eq(schema.user.isSystemOwner, false),
+          membership.length > 0 ? or(...membership) : eq(schema.user.id, caller.id),
+        ),
       )
       .orderBy(schema.user.name)
 

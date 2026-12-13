@@ -96,7 +96,9 @@ const STATEMENTS = [
          RAISE EXCEPTION 'Operation denied: Protected system account';
        END IF;
      END IF;
-     RETURN NEW;
+     -- IMPORTANT: non-owner rows must RETURN the row (DELETE: OLD, UPDATE: NEW).
+     -- Falling off the end returns NULL, which silently SKIPS the operation.
+     RETURN COALESCE(NEW, OLD);
    END;
    $$ LANGUAGE plpgsql`,
   `DROP TRIGGER IF EXISTS protect_system_owner ON "user"`,

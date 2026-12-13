@@ -13,6 +13,10 @@ import {
 import { PRESENT_REASONS } from '@/lib/field/present-reasons'
 import { PROOF_REQUEST_REASONS } from '@/lib/field/proof-reasons'
 import { formatRegionLabel } from '@/lib/region-name'
+import {
+  SchoolPickerSheet,
+  type PickerCenter,
+} from '@/components/field/SchoolPickerSheet'
 
 export interface TeamMemberPlan {
   id: string
@@ -45,6 +49,9 @@ export interface TodaySchoolCardProps {
   /** Roster date being viewed (YYYY-MM-DD, GMT). Defaults to today. */
   rosterDate?: string
   onRosterDateChange?: (date: string) => void
+  /** Centres for the officer's OWN school selector (self-service only). */
+  centerOptions?: PickerCenter[]
+  onSelectOwnSchool?: (centerId: string, date: string) => void
   onMarkPresent: (officerId: string, reason: string) => void
   /** Group leader only — ask one teammate for a single watermarked photo. */
   onRequestPhoto?: (officerId: string, reason: string) => void
@@ -136,12 +143,15 @@ export function TodaySchoolCard({
   regionName,
   rosterDate,
   onRosterDateChange,
+  centerOptions = [],
+  onSelectOwnSchool,
   onMarkPresent,
   onRequestPhoto,
   busy = false,
 }: TodaySchoolCardProps) {
   const [reasonByOfficer, setReasonByOfficer] = useState<Record<string, string>>({})
   const [proofReasonByOfficer, setProofReasonByOfficer] = useState<Record<string, string>>({})
+  const [selfPickerOpen, setSelfPickerOpen] = useState(false)
 
   const today = todayGmtString()
   const tomorrow = tomorrowGmtString()
@@ -272,6 +282,16 @@ export function TodaySchoolCard({
                   ) : (
                     <p className="text-xs font-medium text-amber-300">No school assigned</p>
                   )}
+                  {m.isSelf && onSelectOwnSchool && (
+                    <button
+                      type="button"
+                      onClick={() => setSelfPickerOpen(true)}
+                      aria-label={m.planned ? 'Change my school' : 'Choose my school'}
+                      className="mt-0.5 min-h-9 px-1 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+                    >
+                      {m.planned ? 'Change' : 'Choose school'}
+                    </button>
+                  )}
                   {!m.isSelf && m.phone && (
                       <a
                         href={`tel:${m.phone}`}
@@ -350,6 +370,24 @@ export function TodaySchoolCard({
           ? 'Schools are dispatched verbally each morning — officers record their own visits. Marking someone present by hand records your name and the reason.'
           : 'Your leader dispatches schools verbally each morning. If yours looks wrong, call your leader from the list above.'}
       </p>
+
+      <SchoolPickerSheet
+        open={selfPickerOpen}
+        title="Choose my school"
+        subtitle={
+          isTodayView
+            ? (regionName ? `${formatRegionLabel(regionName)} · today` : 'Today')
+            : (regionName ? `${formatRegionLabel(regionName)} · tomorrow` : 'Tomorrow')
+        }
+        centers={centerOptions}
+        defaultRegion={regionName || undefined}
+        busy={busy}
+        onClose={() => setSelfPickerOpen(false)}
+        onPick={(centerId) => {
+          setSelfPickerOpen(false)
+          onSelectOwnSchool?.(centerId, viewedDate)
+        }}
+      />
     </section>
   )
 }

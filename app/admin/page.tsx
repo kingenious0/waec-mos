@@ -89,7 +89,6 @@ import {
   formatWaitingSince,
 } from '@/lib/day-time'
 import { SystemSettingsTab } from '@/components/admin/settings/SystemSettingsTab'
-import { CycleResetSection } from '@/components/admin/settings/CycleResetSection'
 import { HistoryPanel } from '@/components/admin/history/HistoryPanel'
 import { SafetyCenter } from '@/components/admin/safety/SafetyCenter'
 import { TimetablePanel } from '@/components/admin/timetable/TimetablePanel'
@@ -715,7 +714,8 @@ export default function AdminPage() {
           (c.regionName && c.regionName.toLowerCase().includes(q)),
       )
     }
-    return list
+    // Always alphabetical by centre name — filtered or not.
+    return [...list].sort((a, b) => a.name.localeCompare(b.name))
   }, [
     examCenters,
     centerRegionFilter,
@@ -2726,66 +2726,6 @@ export default function AdminPage() {
                 <div className="fixed bottom-24 right-4 z-30 flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowImportModal(true)}
-                    className="h-12 flex items-center gap-2 rounded-full border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] px-4 text-sm font-semibold text-slate-200 shadow-lg transition cursor-pointer"
-                  >
-                    <Upload className="size-4" />
-                    Import JSON
-                  </button>
-
-                  {/* Export dropdown — mobile */}
-                  <div data-export-menu className="relative inline-block">
-                    <button
-                      type="button"
-                      onClick={() => setExportMenuOpen((v) => !v)}
-                      className="h-12 flex items-center gap-2 rounded-full border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] px-4 text-sm font-semibold text-slate-200 shadow-lg transition cursor-pointer"
-                    >
-                      <Download className="size-4" />
-                      Export
-                    </button>
-                    {exportMenuOpen && (
-                      <div data-export-menu className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-top-1">
-                        <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                          Export scope
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportJSON() }}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                        >
-                          <span>JSON (shown)</span>
-                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setExportMode('ALL'); setExportMenuOpen(false); handleExportJSON() }}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                        >
-                          <span>JSON (all)</span>
-                          <span className="text-[10px] text-slate-500">{examCenters.length}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportTXT() }}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                        >
-                          <span>TXT (shown)</span>
-                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportPDF() }}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                        >
-                          <span>PDF (shown)</span>
-                          <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
                     onClick={() => setCenterModalState({ mode: 'create' })}
                     className="h-14 flex items-center gap-2 rounded-full bg-[#1E2B7B] hover:bg-[#28389E] active:bg-[#152062] px-6 text-base font-semibold text-white shadow-lg shadow-indigo-950/50 transition cursor-pointer"
                   >
@@ -2819,66 +2759,6 @@ export default function AdminPage() {
                           <span>All check-in areas clear</span>
                         </span>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => setShowImportModal(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] text-slate-200 px-3.5 py-2 text-xs font-semibold transition cursor-pointer shrink-0"
-                      >
-                        <Upload className="size-3.5" />
-                        <span>Import JSON</span>
-                      </button>
-
-                      {/* Export dropdown — desktop */}
-                      <div data-export-menu className="relative inline-block">
-                        <button
-                          type="button"
-                          onClick={() => setExportMenuOpen((v) => !v)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#22263C] bg-[#161B2E] hover:bg-[#1C2340] text-slate-200 px-3.5 py-2 text-xs font-semibold transition cursor-pointer shrink-0"
-                        >
-                          <Download className="size-3.5" />
-                          <span>Export</span>
-                        </button>
-                        {exportMenuOpen && (
-                          <div data-export-menu className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-[#22263C] bg-[#121629] shadow-2xl py-1 animate-in fade-in slide-in-from-top-1">
-                            <div className="px-2 py-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                              Export scope
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportJSON() }}
-                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                            >
-                              <span>JSON (shown)</span>
-                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => { setExportMode('ALL'); setExportMenuOpen(false); handleExportJSON() }}
-                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                            >
-                              <span>JSON (all)</span>
-                              <span className="text-[10px] text-slate-500">{examCenters.length}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportTXT() }}
-                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                            >
-                              <span>TXT (shown)</span>
-                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => { setExportMode('FILTERED'); setExportMenuOpen(false); handleExportPDF() }}
-                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#181D2E] transition cursor-pointer"
-                            >
-                              <span>PDF (shown)</span>
-                              <span className="text-[10px] text-slate-500">{filteredCenters.length}</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
 
                       <button
                         type="button"
@@ -3409,21 +3289,16 @@ export default function AdminPage() {
           {/* TAB 8: SYSTEM SETTINGS VIEW */}
           {/* ========================================================= */}
           {activeTab === 'settings' && (
-            <>
-              <SystemSettingsTab
-                initialSettings={systemSettings}
-                session={session}
-                onSave={(saved) => {
-                  setSystemSettings(saved)
-                  loadDashboardData(true)
-                }}
-                onFeedback={setFeedback}
-              />
-              <CycleResetSection
-                onFeedback={setFeedback}
-                onReset={() => loadDashboardData(true)}
-              />
-            </>
+            <SystemSettingsTab
+              initialSettings={systemSettings}
+              session={session}
+              onSave={(saved) => {
+                setSystemSettings(saved)
+                loadDashboardData(true)
+              }}
+              onFeedback={setFeedback}
+              onCycleReset={() => loadDashboardData(true)}
+            />
           )}
 
           {activeTab === 'history' && <HistoryPanel />}
@@ -3462,21 +3337,7 @@ export default function AdminPage() {
         onSubmit={handleSaveExamCenter}
       />
 
-      <BulkImportModal
-        isOpen={showImportModal}
-        onClose={() => setShowImportModal(false)}
-        onImported={() => loadDashboardData(true)}
-        existingCenterNames={new Set(examCenters.map((c) => `${c.name.trim().toLowerCase()}|${(c.districtName || '').trim().toLowerCase()}`))}
-        existingCenterByNameRegion={new Map(
-          examCenters
-            .filter((c) => c.name && c.regionName)
-            .map((c) => [
-              `${c.name.trim().toLowerCase()}|${c.regionName!.trim().toLowerCase()}`,
-              { id: c.id || '', code: c.code },
-            ])
-        )}
-      />
-
+      
       <ConfirmDialog
         open={showBulkDeleteConfirm}
         title={`Delete ${selectedCenterIds.size} examination centre(s)?`}

@@ -5,8 +5,10 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Building2,
   Check,
   ChevronDown,
+  Download,
   Eye,
   EyeOff,
   Flag,
@@ -19,8 +21,16 @@ import {
   SlidersHorizontal,
   Trash2,
   Undo2,
+  Upload,
   X,
 } from 'lucide-react'
+import { BulkImportModal } from '@/components/admin/modals/BulkImportModal'
+import {
+  exportCentresJSON,
+  exportCentresPDF,
+  exportCentresTXT,
+} from '@/lib/centre-export'
+import type { ExamCenter } from '@/components/admin/FleetMap'
 import { ConfirmDialog } from '@/components/admin/modals/ConfirmDialog'
 import {
   FLAG_CATEGORY_LABELS,
@@ -165,7 +175,8 @@ export function SysConsole({ owner }: { owner: OwnerInfo }) {
 
       {view === 'console' ? (
         <main className="mx-auto w-full max-w-7xl px-4 py-5 lg:px-6">
-          <div role="tablist" aria-label="Console sections" className="flex flex-wrap gap-1.5">
+          <CentresImportExportCard onToast={showToast} />
+          <div role="tablist" aria-label="Console sections" className="mt-5 flex flex-wrap gap-1.5">
             {(
               [
                 { key: 'telemetry', label: 'Telemetry & Live Errors', icon: Activity },
@@ -275,6 +286,134 @@ function HealthBadge({ onToast }: { onToast: (m: string) => void }) {
         </button>
       )}
     </div>
+  )
+}
+
+/* ── Centres Import & Export (moved from the normal admin, owner-only) ────── */
+function CentresImportExportCard({ onToast }: { onToast: (m: string) => void }) {
+  const [centres, setCentres] = useState<ExamCenter[]>([])
+  const [importOpen, setImportOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/centers', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json().catch(() => ({}))
+      setCentres(Array.isArray(data.centers) ? data.centers : [])
+    } catch {
+      // count stays at last known value
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const existingCenterNames = useMemo(
+    () =>
+      new Set(
+        centres.map(
+          (c) => `${c.name.trim().toLowerCase()}|${(c.districtName || '').trim().toLowerCase()}`,
+        ),
+      ),
+    [centres],
+  )
+  const existingCenterByNameRegion = useMemo(
+    () =>
+      new Map(
+        centres
+          .filter((c) => c.name && c.regionName)
+          .map((c) => [
+            `${c.name.trim().toLowerCase()}|${c.regionName!.trim().toLowerCase()}`,
+            { id: c.id || '', code: c.code },
+          ]),
+      ),
+    [centres],
+  )
+
+  const exportBtn =
+    'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#2A3048] bg-white/5 px-3.5 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer'
+
+  return (
+    <section className="rounded-2xl border border-[#22263C] bg-[#11131F] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Building2 className="size-4 text-indigo-400" aria-hidden="true" />
+            Exam Centres — Import &amp; Export
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+            Owner-only bulk tools (moved out of the normal admin side).{' '}
+            <span className="font-semibold text-slate-300">{centres.length} centres</span> loaded.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#3b57f0] px-3.5 text-xs font-semibold text-white hover:bg-[#4b65ff] cursor-pointer"
+          >
+            <Upload className="size-4" aria-hidden="true" />
+            Import JSON
+          </button>
+          <button
+            type="button"
+            disabled={centres.length === 0}
+            onClick={() => {
+              exportCentresJSON(centres)
+              onToast('Centres exported as JSON.')
+            }}
+            className={exportBtn}
+          >
+            <Download className="size-4" aria-hidden="true" />
+            Export JSON
+          </button>
+          <button
+            type="button"
+            disabled={centres.length === 0}
+            onClick={() => {
+              exportCentresTXT(centres)
+              onToast('Centres exported as TXT.')
+            }}
+            className={exportBtn}
+          >
+            <Download className="size-4" aria-hidden="true" />
+            Export TXT
+          </button>
+          <button
+            type="button"
+            disabled={centres.length === 0 || busy}
+            onClick={() => {
+              setBusy(true)
+              void exportCentresPDF(centres)
+                .then(() => onToast('Centres exported as PDF.'))
+                .catch(() => onToast('PDF export failed.'))
+                .finally(() => setBusy(false))
+            }}
+            className={exportBtn}
+          >
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="size-4" aria-hidden="true" />
+            )}
+            Export PDF
+          </button>
+        </div>
+      </div>
+
+      <BulkImportModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => {
+          void load()
+          onToast('Centres imported and refreshed.')
+        }}
+        existingCenterNames={existingCenterNames}
+        existingCenterByNameRegion={existingCenterByNameRegion}
+      />
+    </section>
   )
 }
 

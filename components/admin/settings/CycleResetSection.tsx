@@ -47,8 +47,7 @@ export function CycleResetSection({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-6 lg:px-10 pb-28 lg:pb-10 -mt-4">
-      <div className="space-y-3">
+    <div className="space-y-3">
         <div className="text-xs font-sans font-semibold text-muted-foreground">EXAM CYCLE</div>
         <div className="rounded-2xl border border-rose-500/30 bg-[#140B10] p-4 sm:px-5 space-y-3">
           <div className="flex items-start gap-3">
@@ -104,7 +103,6 @@ export function CycleResetSection({
             Archive cycle &amp; reset…
           </button>
         </div>
-      </div>
 
       <ConfirmDialog
         open={confirming}

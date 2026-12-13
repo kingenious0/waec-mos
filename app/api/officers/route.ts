@@ -527,7 +527,13 @@ export async function DELETE(request: Request) {
       // Clean up assignments
       await db.delete(schema.assignments).where(eq(schema.assignments.officerId, id))
 
-      // Clean up incident updates and incidents reported by this officer
+      // Unassign incidents this officer owns (assignedTo is RESTRICT — it
+      // would otherwise block the user delete below), then clean up the
+      // officer's own incident updates and reported incidents.
+      await db
+        .update(schema.incidents)
+        .set({ assignedTo: null, updatedAt: new Date() })
+        .where(eq(schema.incidents.assignedTo, id))
       await db.delete(schema.incidentUpdates).where(eq(schema.incidentUpdates.actorId, id))
       await db.delete(schema.incidents).where(eq(schema.incidents.reportedBy, id))
 

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { RotateCcw, CheckCircle2, ChevronDown } from 'lucide-react'
 import { DEFAULT_SYSTEM_SETTINGS, type SystemSettingsConfig } from '@/lib/settings-utils'
 import type { SessionData } from '@/lib/auth/session'
+import { CycleResetSection } from '@/components/admin/settings/CycleResetSection'
 
 export type { SystemSettingsConfig }
 
@@ -12,6 +13,7 @@ interface SystemSettingsTabProps {
   session?: SessionData | null
   onSave?: (settings: SystemSettingsConfig) => void
   onFeedback?: (msg: string) => void
+  onCycleReset?: () => void
 }
 
 export function SystemSettingsTab({
@@ -19,6 +21,7 @@ export function SystemSettingsTab({
   session,
   onSave,
   onFeedback,
+  onCycleReset,
 }: SystemSettingsTabProps) {
   const [settings, setSettings] = useState<SystemSettingsConfig>(
     initialSettings || DEFAULT_SYSTEM_SETTINGS,
@@ -480,6 +483,8 @@ export function SystemSettingsTab({
             )}
           </button>
         </div>
+
+        <CycleResetSection onFeedback={onFeedback} onReset={onCycleReset} />
       </div>
     </div>
   )

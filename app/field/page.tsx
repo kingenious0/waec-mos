@@ -1390,6 +1390,40 @@ export default function FieldPage() {
     [session?.userId, liveCoords, visitBusy, showToast, fetchAssignment, fetchTeam],
   )
 
+  // Officer chooses their OWN school for the roster date (verbal dispatch:
+  // leaders do not assign in the app; officers record their own selection).
+  const handleSelectOwnSchool = useCallback(
+    async (centerId: string, dateStr: string) => {
+      if (!centerId || !session?.userId || teamBusy) return
+      setTeamBusy(true)
+      try {
+        const res = await fetch('/api/field/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ officerId: session.userId, centerId, date: dateStr }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          showToast('error', data.error || 'Could not save your school.')
+          return
+        }
+        showToast(
+          'success',
+          dateStr === todayGmt() ? 'Your school today is saved.' : 'School saved for tomorrow.',
+        )
+        announceDataChanged()
+        if (dateStr === todayGmt()) void fetchAssignment(true)
+        void fetchTeam()
+      } catch {
+        showToast('error', 'Connection error while saving your school.')
+      } finally {
+        setTeamBusy(false)
+      }
+    },
+    [session?.userId, teamBusy, fetchAssignment, fetchTeam, showToast],
+  )
+
   // Persist Field Officer profile updates directly to Neon DB
   const handleSaveProfile = async (updated: Partial<SessionData>): Promise<boolean> => {
     if (!session?.userId) return false
@@ -1467,6 +1501,8 @@ export default function FieldPage() {
         regionName={teamMeta.regionName || session?.region}
         rosterDate={rosterDate}
         onRosterDateChange={setRosterDate}
+        centerOptions={centerOptions}
+        onSelectOwnSchool={(centerId, date) => void handleSelectOwnSchool(centerId, date)}
         onMarkPresent={handleMarkPresent}
         onRequestPhoto={handleRequestPhoto}
         busy={teamBusy}
