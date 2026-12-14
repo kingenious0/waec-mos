@@ -9,7 +9,7 @@ import { requireCommand, requireAdmin } from '@/lib/auth/guard'
 import { officerCreateSchema } from '@/lib/validation-schemas'
 import { resolveOfficerCentreMap, loadCentresById } from '@/lib/field/officer-centre'
 import { resolveGroupId } from '@/lib/field/groups'
-import { and, desc, eq, or } from 'drizzle-orm'
+import { and, asc, desc, eq, or } from 'drizzle-orm'
 
 export async function GET(request: Request) {
   try {
@@ -53,7 +53,8 @@ export async function GET(request: Request) {
             eq(schema.user.isSystemOwner, false),
           ),
         )
-        .orderBy(desc(schema.assignments.updatedAt))
+        // Ascending by officer name (alphabetical directory).
+        .orderBy(asc(schema.user.name))
 
       // Centre truth: today's group/officer school plan first, then the officer's
       // deployment, then a legacy check-in row. Resolved for every officer in one

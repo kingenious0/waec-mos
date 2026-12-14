@@ -65,7 +65,8 @@ export async function GET(request: Request) {
         .from(schema.fieldGroups)
         .leftJoin(schema.regions, eq(schema.regions.id, schema.fieldGroups.regionId))
         .leftJoin(schema.user, eq(schema.user.id, schema.fieldGroups.leaderOfficerId))
-        .orderBy(asc(schema.regions.name), asc(schema.fieldGroups.name)),
+        // Ascending by group name, matching the officers directory ordering.
+        .orderBy(asc(schema.fieldGroups.name)),
 
       db
         .select({ id: schema.regions.id, name: schema.regions.name, code: schema.regions.code })

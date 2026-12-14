@@ -491,7 +491,12 @@ export default function AdminPage() {
         }
 
         if (officersData.officers) {
-          setOfficers(officersData.officers)
+          // Ascending by name, natural order (EMT 002 before EMT 010).
+          setOfficers(
+            [...officersData.officers].sort((a, b) =>
+              a.name.localeCompare(b.name, undefined, { numeric: true }),
+            ),
+          )
         }
 
         if (incidentsData.incidents) {

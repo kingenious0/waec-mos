@@ -222,7 +222,14 @@ export function FieldGroupsPanel({ onFeedback, onToast }: FieldGroupsPanelProps)
   }, [load])
 
   const regions = useMemo(() => data.regions || [], [data.regions])
-  const groups = useMemo(() => data.groups || [], [data.groups])
+  // Ascending by name, natural order (Group 2 before Group 10).
+  const groups = useMemo(
+    () =>
+      [...(data.groups || [])].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true }),
+      ),
+    [data.groups],
+  )
   const officers = useMemo(() => data.officers || [], [data.officers])
   const centers = useMemo(() => data.centers || [], [data.centers])
 
