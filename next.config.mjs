@@ -17,6 +17,8 @@ const securityHeaders = [
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       "connect-src 'self' https://*.openstreetmap.org https://*.tile.openstreetmap.org https://vercel.live https://*.vercel.live wss://*.vercel.live",
+      // Vercel Live feedback toolbar frames itself in on deployments.
+      "frame-src 'self' https://vercel.live https://*.vercel.live",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

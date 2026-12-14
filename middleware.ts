@@ -24,7 +24,7 @@ export function middleware(request: NextRequest) {
     res.headers.set('X-Frame-Options', 'SAMEORIGIN')
     res.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live https://*.vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.openstreetmap.org https://*.tile.openstreetmap.org https://vercel.live https://*.vercel.live wss://*.vercel.live; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live https://*.vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.openstreetmap.org https://*.tile.openstreetmap.org https://vercel.live https://*.vercel.live wss://*.vercel.live; frame-src 'self' https://vercel.live https://*.vercel.live; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
     )
     return res
   }
