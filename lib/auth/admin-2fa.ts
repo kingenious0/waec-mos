@@ -140,11 +140,13 @@ export async function completeAdminLogin(
   const userAgent = request.headers.get('user-agent') || ''
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
 
-  const normalizedRole = ['SUPER_ADMIN', 'ADMIN', 'REGIONAL_COORD', 'SUPERVISOR'].includes(
-    (user.role || '').toUpperCase()
-  )
-    ? 'ADMIN'
-    : 'FIELD_OFFICER'
+  const rawRole = (user.role || '').toUpperCase()
+  const normalizedRole =
+    rawRole === 'MONITORING_BOSS'
+      ? 'MONITORING_BOSS'
+      : ['SUPER_ADMIN', 'ADMIN', 'REGIONAL_COORD', 'SUPERVISOR'].includes(rawRole)
+        ? 'ADMIN'
+        : 'FIELD_OFFICER'
 
   // Detect new device
   const lastLogin = await db!
@@ -198,7 +200,13 @@ export async function completeAdminLogin(
       email: user.email,
       name: user.name,
       phone: user.phone || '',
-      role: normalizedRole as 'ADMIN' | 'FIELD_OFFICER' | 'SUPER_ADMIN' | 'REGIONAL_COORD' | 'SUPERVISOR',
+      role: normalizedRole as
+        | 'ADMIN'
+        | 'FIELD_OFFICER'
+        | 'SUPER_ADMIN'
+        | 'REGIONAL_COORD'
+        | 'SUPERVISOR'
+        | 'MONITORING_BOSS',
       status: user.status as 'ACTIVE' | 'REVOKED',
       region: 'Ashanti Region',
       group: 'HQ Command',

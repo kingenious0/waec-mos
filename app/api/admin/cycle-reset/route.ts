@@ -25,6 +25,14 @@ const resetSchema = z.object({
 export async function POST(request: NextRequest) {
   const gate = await requireAdmin(request)
   if (gate.error) return gate.error
+  // Exact-role lock: cycle reset is an Admin/Super Admin action only —
+  // the Monitoring Boss (classified admin for read/manage) is excluded.
+  if (!['ADMIN', 'SUPER_ADMIN'].includes(String(gate.user.role || '').toUpperCase())) {
+    return NextResponse.json(
+      { error: 'Only the Admin account can archive and reset an exam cycle.' },
+      { status: 403 },
+    )
+  }
   if (!isLiveDatabase || !db) {
     return NextResponse.json({ error: 'Database not connected' }, { status: 503 })
   }

@@ -38,6 +38,8 @@ interface MobileBottomNavProps {
       | 'history',
   ) => void
   sosCount: number
+  /** Tabs to hide entirely (Monitoring Boss restrictions). */
+  hiddenTabs?: string[]
 }
 
 /**
@@ -45,7 +47,12 @@ interface MobileBottomNavProps {
  * Four tabs; active tab gets a soft primary pill behind the icon.
  * Includes the iOS safe-area inset.
  */
-export function MobileBottomNav({ activeTab, onSelectTab, sosCount }: MobileBottomNavProps) {
+export function MobileBottomNav({
+  activeTab,
+  onSelectTab,
+  sosCount,
+  hiddenTabs = [],
+}: MobileBottomNavProps) {
   const { isEnabled } = useFeatureFlags()
   const tabs = [
     {
@@ -98,6 +105,7 @@ export function MobileBottomNav({ activeTab, onSelectTab, sosCount }: MobileBott
     >
       {tabs
         .filter((tab) => {
+          if (hiddenTabs.includes(tab.id)) return false
           const flagKey = ADMIN_TAB_FLAGS[tab.id]
           return !flagKey || isEnabled(flagKey)
         })

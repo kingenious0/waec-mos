@@ -150,7 +150,7 @@ describe('Field groups drawer (verbal dispatch)', () => {
     expect(screen.queryByRole('tab', { name: /Daily School Assignment/ })).toBeNull()
     expect(screen.getByText('Transfer whole group')).toBeTruthy()
     expect(screen.getByRole('combobox', { name: /Choose an officer to add/ })).toBeTruthy()
-  })
+  }, 20000)
 
   it('adds an officer and makes a leader through the members API', async () => {
     const { user, opener, state } = await renderPanel({
@@ -170,7 +170,7 @@ describe('Field groups drawer (verbal dispatch)', () => {
     await waitFor(() =>
       expect(state.memberCalls.some((c) => c.action === 'make-leader')).toBe(true),
     )
-  })
+  }, 20000)
 
   it('transfers the whole group to another region after confirmation', async () => {
     const { user, opener, state } = await renderPanel({

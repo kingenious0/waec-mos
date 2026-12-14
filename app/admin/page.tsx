@@ -217,6 +217,15 @@ export default function AdminPage() {
   const { isEnabled: flagEnabled } = useFeatureFlags()
   const [session, setSession] = useState<SessionData | null>(null)
 
+  // Monitoring Boss: full admin access EXCEPT Safety centre, Incidents,
+  // History & Audit and Settings (hidden in nav; direct tab state bounces
+  // back to the Live map).
+  const isMonitoringBoss = session?.role === 'MONITORING_BOSS'
+  const bossRestrictedTabs = useMemo(
+    () => (isMonitoringBoss ? ['safety', 'incidents', 'history', 'settings'] : []),
+    [isMonitoringBoss],
+  )
+
   const [activeTab, setActiveTab] = useState<
     | 'map'
     | 'directory'
@@ -231,13 +240,18 @@ export default function AdminPage() {
 
   // If the developer publishes a module off while an admin is sitting on its
   // tab, move them to Officers (always available) instead of a dead screen.
+  // The Monitoring Boss additionally never lands on restricted tabs.
   useEffect(() => {
+    if (isMonitoringBoss && bossRestrictedTabs.includes(activeTab)) {
+      setActiveTab('map')
+      return
+    }
     const flagKey = ADMIN_TAB_FLAGS[activeTab]
     if (flagKey && !flagEnabled(flagKey)) {
       setActiveTab('directory')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, flagEnabled])
+  }, [activeTab, flagEnabled, isMonitoringBoss, bossRestrictedTabs])
 
   // Live dashboard state
   const [examCenters, setExamCenters] = useState<ExamCenter[]>([])
@@ -522,7 +536,7 @@ export default function AdminPage() {
         return
       }
       if (
-        !['ADMIN', 'SUPER_ADMIN', 'REGIONAL_COORD', 'SUPERVISOR'].includes(
+        !['ADMIN', 'SUPER_ADMIN', 'REGIONAL_COORD', 'SUPERVISOR', 'MONITORING_BOSS'].includes(
           String(s.role || '').toUpperCase(),
         )
       ) {
@@ -1925,6 +1939,7 @@ export default function AdminPage() {
         adminName={adminDisplayName}
         adminPhoto={session?.photo}
         onOpenProfile={() => router.push('/profile')}
+        hiddenTabs={bossRestrictedTabs}
       />
 
       {/* Main Stage */}
@@ -3308,6 +3323,7 @@ export default function AdminPage() {
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           sosCount={totalCriticalSosCount}
+          hiddenTabs={bossRestrictedTabs}
         />
       </div>
 

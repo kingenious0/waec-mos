@@ -103,7 +103,11 @@ export default function LoginPage() {
       if (data.user?.isSystemOwner || data.redirectTo === '/sys-console') {
         rememberSosAlarmChoice()
         router.push('/sys-console')
-      } else if (data.user?.role === 'ADMIN' || data.user?.role === 'SUPER_ADMIN') {
+      } else if (
+        data.user?.role === 'ADMIN' ||
+        data.user?.role === 'SUPER_ADMIN' ||
+        data.user?.role === 'MONITORING_BOSS'
+      ) {
         rememberSosAlarmChoice()
         router.push(data.user?.mustChangePassword ? '/change-password' : '/admin')
       } else if (payload.identifier) {
@@ -144,7 +148,11 @@ export default function LoginPage() {
       rememberSosAlarmChoice()
       if (data.user?.isSystemOwner || data.redirectTo === '/sys-console') {
         router.push('/sys-console')
-      } else if (data.user?.role === 'ADMIN' || data.user?.role === 'SUPER_ADMIN') {
+      } else if (
+        data.user?.role === 'ADMIN' ||
+        data.user?.role === 'SUPER_ADMIN' ||
+        data.user?.role === 'MONITORING_BOSS'
+      ) {
         router.push(data.user?.mustChangePassword ? '/change-password' : '/admin')
       } else {
         await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})

@@ -46,6 +46,8 @@ interface AdminSidebarProps {
   adminName?: string
   adminPhoto?: string
   onOpenProfile?: () => void
+  /** Tabs to hide entirely (Monitoring Boss restrictions). */
+  hiddenTabs?: string[]
 }
 
 export function AdminSidebar({
@@ -57,6 +59,7 @@ export function AdminSidebar({
   adminName = 'Regional Command',
   adminPhoto,
   onOpenProfile,
+  hiddenTabs = [],
 }: AdminSidebarProps) {
   const initials =
     adminName
@@ -164,6 +167,7 @@ export function AdminSidebar({
         <nav className="space-y-1">
           {navItems
             .filter((item) => {
+              if (hiddenTabs.includes(item.id)) return false
               const flagKey = ADMIN_TAB_FLAGS[item.id]
               return !flagKey || isEnabled(flagKey)
             })

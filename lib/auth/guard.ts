@@ -27,7 +27,10 @@ export interface GuardUser {
   isSystemOwner: boolean
 }
 
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
+// MONITORING_BOSS passes admin gates (national read/manage) but the admin
+// UI hides Safety/Incidents/History/Settings for it, and cycle reset
+// additionally requires an exact ADMIN/SUPER_ADMIN role.
+const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MONITORING_BOSS']
 const CONTROLLER_ROLES = ['REGIONAL_COORD', 'SUPERVISOR']
 const OFFICER_ROLES = ['FIELD_OFFICER']
 
