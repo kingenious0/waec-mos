@@ -25,6 +25,18 @@ describe('paper matching', () => {
     expect(matchPaperAt(PAPERS, { cycleType: 'WASSCE', utcDay: 2, nowMinutes: 720 })).toBeNull()
   })
 
+  it('honours the series weekend toggle for any cycle type', () => {
+    expect(papersAllowedOn('WASSCE', 6, true)).toBe(true)
+    expect(
+      matchPaperAt(PAPERS, {
+        cycleType: 'WASSCE',
+        includeWeekends: true,
+        utcDay: 6,
+        nowMinutes: 600,
+      })?.paperName,
+    ).toBe('Core Mathematics')
+  })
+
   it('never matches weekend papers except in NOVDEC', () => {
     expect(papersAllowedOn('WASSCE', 6)).toBe(false)
     expect(papersAllowedOn('BECE', 0)).toBe(false)
