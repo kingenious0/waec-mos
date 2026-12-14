@@ -72,9 +72,9 @@ const STATEMENTS = [
      ('maintenance_mode', 'Global Maintenance Banner', 'Show a system-wide maintenance notice', 'system_wide', false, false, '{}'::jsonb)
    ON CONFLICT (key) DO NOTHING`,
 
-  // The developer account.
-  `UPDATE "user" SET is_system_owner = true
-     WHERE email = 'admin@waec.org' OR id = 'usr-admin-hq'`,
+  // NOTE: no account is auto-flagged here anymore. The owner account is
+  // created/flagged exclusively by scripts/create_system_owner.js so that
+  // re-running this migration can never re-flag the HQ admin account.
 
   // Anti-lockout: sensitive changes to the owner row require the transaction
   // to declare itself the owner via set_config('app.is_system_owner','true').
