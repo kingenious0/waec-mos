@@ -44,6 +44,7 @@ export async function GET(request: Request) {
         userStatus: schema.user.status,
         userGroupName: schema.user.groupName,
         userIsGroupLeader: schema.user.isGroupLeader,
+        userRegionName: schema.regions.name,
         lastLatitude: schema.user.lastLatitude,
         lastLongitude: schema.user.lastLongitude,
         lastBattery: schema.user.lastBattery,
@@ -55,6 +56,7 @@ export async function GET(request: Request) {
         assignmentId: schema.assignments.id,
         assignmentStatus: schema.assignments.status,
         assignmentDate: schema.assignments.date,
+        paperName: schema.assignments.paperName,
         checkInTime: schema.assignments.checkInTime,
         checkInDistance: schema.assignments.checkInDistanceMeters,
         checkInLat: schema.assignments.checkInLatitude,
@@ -67,6 +69,7 @@ export async function GET(request: Request) {
         centerRadius: schema.examinationCenters.geofenceRadiusMeters,
       })
       .from(schema.user)
+      .leftJoin(schema.regions, eq(schema.user.regionId, schema.regions.id))
       .leftJoin(schema.assignments, eq(schema.user.id, schema.assignments.officerId))
       .leftJoin(schema.examinationCenters, eq(schema.assignments.centerId, schema.examinationCenters.id))
       // Stealth: the system owner never appears on the live map or fleet lists.
@@ -434,6 +437,8 @@ export async function GET(request: Request) {
         staffId: r.userStaffId || 'WAEC-GH-0000',
         accountStatus: r.userStatus || 'ACTIVE',
         group: r.userGroupName || 'Group 1',
+        region: r.userRegionName || undefined,
+        paperName: r.paperName || null,
         isLeader: Boolean(r.userIsGroupLeader),
         assignedCenter: venueName,
         centerCode: venueCode,

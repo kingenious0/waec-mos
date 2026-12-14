@@ -683,15 +683,15 @@ export default function AdminPage() {
       if (current) current.count++
       else counts.set(key, { value: base, label: formatRegionLabel(base), count: 1 })
     }
-    return [...counts.values()].sort(
-      (a, b) => b.count - a.count || a.label.localeCompare(b.label),
-    )
+    return [...counts.values()].sort((a, b) => a.label.localeCompare(b.label))
   }, [examCenters])
 
   // Districts offered in the dropdown: the full list normally, narrowed to
   // the selected region's districts (from its centres) when a region is picked.
   const centerDistrictOptions = useMemo(() => {
-    if (centerRegionFilter === 'ALL') return districts
+    if (centerRegionFilter === 'ALL') {
+      return [...districts].sort((a, b) => a.name.localeCompare(b.name))
+    }
     const seen = new Map<string, DistrictOption>()
     for (const c of examCenters) {
       if (!c.districtId || regionKey(c.regionName) !== regionKey(centerRegionFilter)) continue
@@ -738,44 +738,6 @@ export default function AdminPage() {
     centerSearchQuery,
   ])
 
-  // Hierarchical drill-down for the centres list: Region -> District -> School.
-  const groupedCenters = useMemo(() => {
-    const sorted = [...filteredCenters].sort((a, b) => {
-      const ra = formatRegionLabel(a.regionName || '')
-      const rb = formatRegionLabel(b.regionName || '')
-      if (ra !== rb) return ra.localeCompare(rb)
-      const da = a.districtName || ''
-      const dbName = b.districtName || ''
-      if (da !== dbName) return da.localeCompare(dbName)
-      return a.name.localeCompare(b.name)
-    })
-    const regions: Array<{
-      label: string
-      count: number
-      districts: Array<{
-        name: string
-        entries: Array<{ center: ExamCenter; index: number }>
-      }>
-    }> = []
-    sorted.forEach((center, index) => {
-      const regionLabel = formatRegionLabel(center.regionName || '') || 'No region set'
-      const districtName = center.districtName || 'No district set'
-      let regionGroup = regions.find((r) => r.label === regionLabel)
-      if (!regionGroup) {
-        regionGroup = { label: regionLabel, count: 0, districts: [] }
-        regions.push(regionGroup)
-      }
-      regionGroup.count++
-      let districtGroup = regionGroup.districts.find((d) => d.name === districtName)
-      if (!districtGroup) {
-        districtGroup = { name: districtName, entries: [] }
-        regionGroup.districts.push(districtGroup)
-      }
-      districtGroup.entries.push({ center, index })
-    })
-    return regions
-  }, [filteredCenters])
-
   const totalCriticalSosCount = Math.max(activeSosCount, criticalSosIncidents.length)
   const defaultRadiusMeters = parseGeofenceRadiusMeters(systemSettings.geofenceRadius)
 
@@ -792,28 +754,6 @@ export default function AdminPage() {
   const handleNavigate = (lat: number, lng: number) => {
     window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`, '_blank')
     setFeedback(`Opened tactical route navigation to ${lat.toFixed(4)}, ${lng.toFixed(4)}`)
-  }
-
-  // Centre correction: move an officer to a different school for today.
-  const handleChangeOfficerSchool = async (officer: FleetOfficer, centerId: string) => {
-    try {
-      const res = await fetch('/api/field/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ centerId, officerId: officer.id }),
-      })
-      const data = await res.json().catch(() => null)
-      if (!res.ok || !data?.success) {
-        setFeedback(data?.error || 'Could not change today’s school.')
-        return
-      }
-      const schoolName = examCenters.find((c) => c.id === centerId)?.name || 'the new school'
-      setFeedback(`${officer.name} moved to ${schoolName} for today.`)
-      await loadDashboardData(true)
-    } catch {
-      setFeedback('Could not change today’s school. Check your connection and try again.')
-    }
   }
 
   // Rare on-request proof: HQ asks for one watermarked photo with a fixed reason.
@@ -874,6 +814,15 @@ export default function AdminPage() {
 
   const handleCenterFocus = (center: ExamCenter) => {
     setActiveTab('map')
+    // If a region filter would hide this centre's pin, switch to its region
+    // (never for region-locked staff, whose region is already fixed).
+    if (!regionLocked && selectedMapRegion !== 'ALL') {
+      const centreRegion = regionBaseName(center.regionName)
+      if (centreRegion && regionKey(centreRegion) !== regionKey(selectedMapRegion)) {
+        setSelectedMapRegion(centreRegion)
+      }
+    }
+    // New object every call so repeat clicks re-trigger the fly-to.
     setFocusTarget({ lat: center.lat, lng: center.lng, zoom: 16 })
     setFeedback(`Showing ${center.name} on the live map`)
   }
@@ -1398,16 +1347,6 @@ export default function AdminPage() {
   const mapSosOfficer = useMemo(
     () => fleetOfficers.find((o) => o.status === 'SOS' && o.sosIncidentId) ?? null,
     [fleetOfficers],
-  )
-
-  // Centres the correction tool may move an officer to, in display order.
-  const schoolOptions = useMemo(
-    () =>
-      examCenters
-        .filter((c): c is ExamCenter & { id: string } => Boolean(c.id))
-        .map((c) => ({ id: c.id, name: c.name }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [examCenters],
   )
 
   // Reset the mobile officer sheet to peek whenever a different officer is selected
@@ -2193,8 +2132,6 @@ export default function AdminPage() {
                       setAuditOfficerFilterId(officerId)
                       setActiveTab('incidents')
                     }}
-                    schoolOptions={schoolOptions}
-                    onChangeSchool={handleChangeOfficerSchool}
                     onRequestPhoto={handleRequestPhoto}
                   />
                 )}
@@ -2216,8 +2153,6 @@ export default function AdminPage() {
                     onResolveSos={(off) =>
                       off.sosIncidentId && handleUpdateIncidentStatus(off.sosIncidentId, 'RESOLVED')
                     }
-                    schoolOptions={schoolOptions}
-                    onChangeSchool={handleChangeOfficerSchool}
                     onRequestPhoto={handleRequestPhoto}
                     onClose={() => setSelectedOfficer(null)}
                   />
@@ -2615,8 +2550,59 @@ export default function AdminPage() {
                       onChange={(e) => setCenterSearchQuery(e.target.value)}
                       placeholder="Search by centre name, code or district"
                       aria-label="Search centres"
-                      className="w-full h-12 rounded-xl border border-[#22263C] bg-[#11131F] pl-11 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400"
+                      className="w-full h-12 rounded-xl border border-[#22263C] bg-[#11131F] pl-11 pr-10 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400"
                     />
+                    {centerSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setCenterSearchQuery('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                        aria-label="Clear search"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Region + district filters (same state as desktop) */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="relative min-w-0">
+                      <Filter className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <select
+                        value={centerRegionFilter}
+                        onChange={(e) => {
+                          setCenterRegionFilter(e.target.value)
+                          setCenterDistrictFilter('ALL')
+                        }}
+                        aria-label="Filter by region"
+                        className="w-full h-12 min-w-0 truncate rounded-xl border border-[#22263C] bg-[#11131F] pl-9 pr-8 text-sm text-slate-200 focus:outline-hidden focus:border-indigo-400 appearance-none cursor-pointer"
+                      >
+                        <option value="ALL">All regions</option>
+                        {centerRegionOptions.map((r) => (
+                          <option key={r.value} value={r.value}>
+                            {r.label} ({r.count})
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="size-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    </div>
+                    <div className="relative min-w-0">
+                      <Filter className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <select
+                        value={centerDistrictFilter}
+                        onChange={(e) => setCenterDistrictFilter(e.target.value)}
+                        aria-label="Filter by district"
+                        className="w-full h-12 min-w-0 truncate rounded-xl border border-[#22263C] bg-[#11131F] pl-9 pr-8 text-sm text-slate-200 focus:outline-hidden focus:border-indigo-400 appearance-none cursor-pointer"
+                      >
+                        <option value="ALL">All districts</option>
+                        {centerDistrictOptions.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="size-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    </div>
                   </div>
 
                   {/* Summary line + one status chip */}
@@ -2954,22 +2940,8 @@ export default function AdminPage() {
                       </div>
                     )}
 
-                  <div className="space-y-6">
-                    {groupedCenters.map((regionGroup) => (
-                      <div key={regionGroup.label} className="space-y-3">
-                        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                          {regionGroup.label}
-                          <span className="text-xs font-medium text-slate-500">
-                            {regionGroup.count} {regionGroup.count === 1 ? 'centre' : 'centres'}
-                          </span>
-                        </h3>
-                        {regionGroup.districts.map((districtGroup) => (
-                          <div key={districtGroup.name} className="space-y-2">
-                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              {districtGroup.name}
-                            </h4>
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
-                              {districtGroup.entries.map(({ center, index }) => {
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
+                    {filteredCenters.map((center, index) => {
                       const hasOpenInc = (center.openIncidentsCount || 0) > 0
                       const atCentre = officersAtCentreByCode[center.code || ''] || 0
                       const assigned = center.totalMonitors || 0
@@ -3132,20 +3104,13 @@ export default function AdminPage() {
                           </div>
                         </div>
                       )
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ))}
+                    })}
                   </div>
                   </>
                 )}
               </div>
             </>
           )}
-
-          {/* ========================================================= */}
           {/* TAB 4: INCIDENT LOGS & AUDIT TRAIL */}
           {/* ========================================================= */}
           {activeTab === 'incidents' && (

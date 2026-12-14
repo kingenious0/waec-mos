@@ -16,9 +16,9 @@ export function isStaleTelemetry(iso?: string | null, maxMinutes = 5): boolean {
  * "Just now" | "12 min ago" | "1 hour ago" | "3 hours ago" | "Yesterday, 18:30" | "12 Feb 2026"
  */
 export function formatRelativeTime(iso?: string | null): string {
-  if (!iso) return 'Never'
+  if (!iso) return 'No check-in yet'
   const ts = Date.parse(iso)
-  if (Number.isNaN(ts)) return 'Never'
+  if (Number.isNaN(ts)) return 'No check-in yet'
   const diff = Date.now() - ts
 
   if (diff < MINUTE) return 'Just now'

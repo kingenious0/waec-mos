@@ -133,6 +133,7 @@ export async function POST(request: Request) {
       const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes()
       const matched = matchPaperAt(papers, {
         cycleType: operation.cycleType,
+        includeWeekends: operation.includeWeekends,
         utcDay: now.getUTCDay(),
         nowMinutes,
       })

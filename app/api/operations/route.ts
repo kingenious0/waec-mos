@@ -3,6 +3,7 @@ import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { recordAuditLog } from '@/lib/db/audit'
 import { requireAdmin, requireCommand } from '@/lib/auth/guard'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
 const slug = (name: string) =>
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
       startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD'),
       endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD'),
       status: z.enum(['PLANNING', 'ACTIVE', 'COMPLETED', 'ARCHIVED']).default('PLANNING'),
+      cycleType: z.enum(['BECE', 'WASSCE', 'NOVDEC', 'OTHER']).default('WASSCE'),
+      includeWeekends: z.boolean().default(false),
     })
     const parsed = schemaIn.safeParse(await request.json())
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid series', status: 400 }, { status: 400 })
@@ -47,6 +50,8 @@ export async function POST(request: Request) {
         startDate: new Date(`${input.startDate}T00:00:00.000Z`),
         endDate: new Date(`${input.endDate}T23:59:59.000Z`),
         status: input.status,
+        cycleType: input.cycleType,
+        includeWeekends: input.includeWeekends,
       })
       .returning()
 
@@ -63,6 +68,60 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error('operation create failed:', err)
     return NextResponse.json({ error: 'Could not create the series.', status: 500 }, { status: 500 })
+  }
+}
+
+/**
+ * PATCH /api/operations — update a series' lifecycle.
+ * Body: { id, status?: PLANNING|ACTIVE|COMPLETED|ARCHIVED, cycleType?, includeWeekends? }
+ * Archiving locks the series into history; nothing is deleted.
+ */
+export async function PATCH(request: Request) {
+  try {
+    const gate = await requireAdmin(request as any)
+    if (gate.error) return gate.error
+    if (!isLiveDatabase || !db) {
+      return NextResponse.json({ error: 'Database not connected', status: 503 }, { status: 503 })
+    }
+    const parsed = z
+      .object({
+        id: z.string().min(1),
+        status: z.enum(['PLANNING', 'ACTIVE', 'COMPLETED', 'ARCHIVED']).optional(),
+        cycleType: z.enum(['BECE', 'WASSCE', 'NOVDEC', 'OTHER']).optional(),
+        includeWeekends: z.boolean().optional(),
+      })
+      .safeParse(await request.json())
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid series update', status: 400 },
+        { status: 400 },
+      )
+    }
+    const { id, ...patch } = parsed.data
+    if (Object.keys(patch).length === 0) {
+      return NextResponse.json({ error: 'Nothing to update.', status: 400 }, { status: 400 })
+    }
+    const updated = await db
+      .update(schema.operations)
+      .set(patch)
+      .where(eq(schema.operations.id, id))
+      .returning()
+    if (updated.length === 0) {
+      return NextResponse.json({ error: 'Series not found.', status: 404 }, { status: 404 })
+    }
+    await recordAuditLog({
+      actorId: gate.user.id,
+      actorName: gate.user.name || 'Unknown',
+      actorRole: gate.user.role,
+      action: patch.status === 'ARCHIVED' ? 'OPERATION_ARCHIVED' : 'OPERATION_UPDATED',
+      entityType: 'operations',
+      entityId: id,
+      details: { name: updated[0].name, ...patch },
+    })
+    return NextResponse.json({ operation: updated[0] })
+  } catch (err) {
+    console.error('operation update failed:', err)
+    return NextResponse.json({ error: 'Could not update the series.', status: 500 }, { status: 500 })
   }
 }
 

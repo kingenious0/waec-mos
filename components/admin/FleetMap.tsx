@@ -32,6 +32,10 @@ export interface FleetOfficer {
   phone: string
   staffId: string
   group: string
+  /** Region name of the officer's posting (for the Group & Region card). */
+  region?: string
+  /** Paper being written when the officer checked in, if matched. */
+  paperName?: string | null
   isLeader?: boolean
   accountStatus?: string
   assignedCenter: string
@@ -219,6 +223,7 @@ function markerMetaLine(o: FleetOfficer): string {
     const note = o.todayDeparture.duringPaper ? 'Left early' : 'Finished'
     return `${note} ${timeOfDay(o.todayDeparture.at)}`
   }
+  if (!o.lastPingAt) return 'No check-in yet'
   if (isTelemetryStale(o)) {
     const rel = formatRelativeTime(o.lastPingAt) // e.g. "16 hours ago"
     const where = lastSeenWhere(o)
@@ -390,9 +395,12 @@ export default function FleetMap({
             ? `width:42px;height:42px;border-radius:9999px;background:#B91C1C;border:2px solid #FCA5A5;color:#FFF;box-shadow:0 4px 14px rgba(0,0,0,0.5), 0 0 0 3px rgba(239,68,68,0.35);`
             : `width:42px;height:42px;border-radius:9999px;background:rgba(12,15,23,0.92);border:2px solid rgba(148,163,184,0.45);color:#E2E8F0;box-shadow:0 4px 14px rgba(0,0,0,0.55), 0 0 0 2px rgba(0,0,0,0.35);`
           const html = `<div style="position:relative;width:42px;height:42px;">
- <div title="Tap to see these officers" style="${bubble}display:flex;align-items:center;justify-content:center;font:800 13px/1 var(--font-sans), system-ui, sans-serif;font-variant-numeric:tabular-nums;">${count}</div>
- <span style="position:absolute;top:44px;left:50%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;border-radius:9999px;border:1px solid rgba(148,163,184,0.35);background:rgba(12,15,23,0.92);padding:2px 7px;font:700 9px/1.25 var(--font-sans), system-ui, sans-serif;color:#CBD5E1;box-shadow:0 2px 8px rgba(0,0,0,0.45);">${badge}</span>
+ <div title="Tap to see these officers" style="${bubble}position:relative;z-index:2;display:flex;align-items:center;justify-content:center;font:800 13px/1 var(--font-sans), system-ui, sans-serif;font-variant-numeric:tabular-nums;">${count}</div>
+ <span style="position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;white-space:nowrap;border-radius:9999px;border:1px solid rgba(148,163,184,0.45);background:rgba(15,23,42,0.95);padding:3px 8px;font:700 10px/1.3 var(--font-sans), system-ui, sans-serif;color:#E2E8F0;box-shadow:0 3px 10px rgba(0,0,0,0.6);">${badge}</span>
  </div>`
+          // Lift the whole cluster (bubble + badge) above individual officer
+          // markers so a nearby pin can never sit on top of the label.
+          cluster.options.zIndexOffset = 1000
           return L.divIcon({
             html,
             className: 'waec-cluster-icon',
@@ -701,7 +709,20 @@ export default function FleetMap({
         // Labels show only on hover/focus/tap, for the selected officer, or for
         // SOS officers — and never for anyone else while one officer is selected.
         const mapCenterLng = mapInstanceRef.current?.getCenter()?.lng ?? Infinity
+        // Only officers with an actual signal TODAY get a live pin: a check-in
+        // (arrival) or a ping received today. Officers with no check-in yet
+        // belong in the sidebar's Pending Check-In list, not on the map.
+        // SOS officers are always shown regardless of telemetry.
+        const todayKey = new Date().toISOString().slice(0, 10)
+        const hasSignalToday = (o: FleetOfficer) => {
+          if (o.todayArrival?.at) return true
+          if (!o.lastPingAt) return false
+          const ts = Date.parse(o.lastPingAt)
+          if (Number.isNaN(ts)) return false
+          return new Date(ts).toISOString().slice(0, 10) === todayKey
+        }
         const visibleOfficers = officers.filter((officer) => {
+          if (officer.status !== 'SOS' && !hasSignalToday(officer)) return false
           if (statusFilter === 'onsite') return isOfficerAtCentre(officer)
           if (statusFilter === 'enroute')
             return !isOfficerAtCentre(officer) && officer.status !== 'SOS'
@@ -788,7 +809,57 @@ export default function FleetMap({
             // Used by the co-location cluster badge ("Prempeh College · 3 officers").
             centerName: officer.plannedSchool || officer.assignedCenter || '',
           } as any)
-          marker.on('click', () => onSelectOfficer(officer))
+
+          // Rich pin tooltip: identity, school & paper, check-in time, photo.
+          const checkedAt = officer.todayArrival?.at || officer.verifiedTime || officer.lastPingAt
+          const checkedLabel = checkedAt
+            ? `Checked in today at ${new Date(checkedAt).toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+                timeZone: 'Africa/Accra',
+              })}`
+            : 'No check-in yet'
+          const school = officer.arrivalSchool || officer.plannedSchool || officer.assignedCenter
+          const popupHtml = `
+ <div style="font-family:inherit;min-width:220px;max-width:280px;">
+  <p style="margin:0;font-weight:700;font-size:13px;color:#0F172A;">${escapeHtml(officer.name)}</p>
+  <p style="margin:2px 0 6px;font-size:11px;color:#64748B;">
+   ${escapeHtml(officer.group || 'Unassigned Group')}${officer.isLeader ? ' (Leader)' : ''}${
+     officer.region ? ` · ${escapeHtml(officer.region)}` : ''
+   }
+  </p>
+  <p style="margin:0;font-size:12px;color:#0F172A;font-weight:600;">${escapeHtml(school || 'No school yet')}</p>
+  <p style="margin:2px 0 0;font-size:11px;color:#64748B;">
+   ${escapeHtml(officer.paperName || 'No paper scheduled')}
+  </p>
+  <p style="margin:4px 0 0;font-size:11px;color:${checkedAt ? '#047857' : '#B45309'};font-weight:600;">
+   ${escapeHtml(checkedLabel)}
+  </p>
+  <a href="/api/field/evidence?latest=1&officerId=${encodeURIComponent(officer.id)}"
+     target="_blank" rel="noopener noreferrer"
+     style="display:block;margin-top:8px;">
+   <img src="/api/field/evidence?latest=1&officerId=${encodeURIComponent(officer.id)}"
+        alt="Photo proof"
+        style="width:100%;max-height:110px;object-fit:cover;border-radius:8px;border:1px solid #CBD5E1;"
+        onerror="this.style.display='none';this.parentNode.style.display='none'" />
+  </a>
+  <button type="button" data-open-officer="${escapeHtml(officer.id)}"
+   style="margin-top:8px;width:100%;min-height:36px;border-radius:8px;border:1px solid #3b57f0;background:#3b57f0;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">
+   Open full details
+  </button>
+ </div>`
+          marker.bindPopup(popupHtml, {
+            maxWidth: 300,
+            className: 'waec-officer-popup',
+            autoPanPadding: [24, 96],
+          })
+          marker.on('popupopen', () => {
+            const el = marker.getPopup()?.getElement()
+            el?.querySelector('[data-open-officer]')?.addEventListener('click', () =>
+              onSelectOfficer(officer),
+            )
+          })
           marker.on('add', () => {
             const el = marker.getElement()
             if (!el) return
@@ -878,12 +949,15 @@ export default function FleetMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOfficer?.id])
 
+  // "Show on map": the map may mount fresh for this navigation, so wait for
+  // mapLoaded before flying (the old [focusTarget]-only effect ran before
+  // Leaflet existed and the focus was silently lost).
   useEffect(() => {
-    if (!mapInstanceRef.current || !focusTarget) return
+    if (!mapInstanceRef.current || !focusTarget || !mapLoaded) return
     mapInstanceRef.current.flyTo([focusTarget.lat, focusTarget.lng], focusTarget.zoom || 15, {
       duration: 1.2,
     })
-  }, [focusTarget])
+  }, [focusTarget, mapLoaded])
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn()
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut()
@@ -956,11 +1030,11 @@ export default function FleetMap({
       type="button"
       onClick={() => setDayPanelOpen((v) => !v)}
       aria-expanded={dayPanelOpen}
-      aria-label={`${daySummary.arrived} of ${daySummary.assigned} officers arrived — open today's list`}
+      aria-label={`${daySummary.arrived} of ${daySummary.assigned} officers checked in — open today's list`}
       className="flex w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3.5 py-2 rounded-full bg-[#0C0F17]/92 border border-[#22263C] shadow-2xl font-sans cursor-pointer hover:border-slate-600 transition"
     >
       <span className="text-xs font-semibold text-white whitespace-nowrap">
-        {daySummary.arrived} of {daySummary.assigned} arrived
+        {daySummary.arrived} of {daySummary.assigned} checked in
       </span>
       <span className="h-1.5 w-16 sm:w-24 rounded-full bg-white/10 overflow-hidden shrink-0">
         <span
@@ -1022,19 +1096,22 @@ export default function FleetMap({
     >
       <div ref={mapContainerRef} className="size-full z-0" />
 
-      {/* Mobile status filter chips */}
-      <div className="lg:hidden absolute top-3 left-3 right-3 z-20 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+      {/* Mobile status filter chips — horizontally scrollable, never clipped */}
+      <div className="lg:hidden absolute top-3 left-3 right-3 z-20 flex gap-2 overflow-x-auto pr-6 pb-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
         {(
           [
-            { id: 'all', label: `All ${officers.length}` },
-            { id: 'onsite', label: `At centre ${officers.filter(isOfficerAtCentre).length}` },
+            { id: 'all', label: `All (${officers.length})` },
+            {
+              id: 'onsite',
+              label: `Checked In (${officers.filter(isOfficerAtCentre).length})`,
+            },
             {
               id: 'enroute',
-              label: `On the way ${
+              label: `Pending Check-In (${
                 officers.filter((o) => !isOfficerAtCentre(o) && o.status !== 'SOS').length
-              }`,
+              })`,
             },
-            { id: 'sos', label: `SOS ${officers.filter((o) => o.status === 'SOS').length}` },
+            { id: 'sos', label: `SOS (${officers.filter((o) => o.status === 'SOS').length})` },
           ] as const
         ).map((chip) => {
           const isActive = statusFilter === chip.id
@@ -1075,7 +1152,7 @@ export default function FleetMap({
       {/* Day arrivals line — mobile, under the filter chips. Steps aside for an
  active SOS banner, which owns that space when an emergency is live. */}
       {!hasActiveSos && (
-        <div className="lg:hidden absolute top-[60px] left-3 right-3 z-20 pointer-events-auto flex flex-col">
+        <div className="lg:hidden absolute top-[72px] left-3 right-3 z-20 pointer-events-auto flex flex-col mt-3">
           {dayPanelOpen && (
             <button
               type="button"

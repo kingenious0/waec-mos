@@ -29,11 +29,19 @@ export function parseClockMinutes(raw?: string | null): number | null {
   return h * 60 + min
 }
 
-/** True when papers may be scheduled on this weekday for the cycle type. */
-export function papersAllowedOn(cycleType: string | null | undefined, utcDay: number): boolean {
+/**
+ * True when papers may be scheduled on this weekday.
+ * Weekends are allowed when the series includes weekend sittings or when the
+ * cycle is NOVDEC (private candidates historically sit at weekends).
+ */
+export function papersAllowedOn(
+  cycleType: string | null | undefined,
+  utcDay: number,
+  includeWeekends = false,
+): boolean {
   const isWeekend = utcDay === 0 || utcDay === 6
   if (!isWeekend) return true
-  return String(cycleType || '').toUpperCase() === 'NOVDEC'
+  return includeWeekends || String(cycleType || '').toUpperCase() === 'NOVDEC'
 }
 
 /**
@@ -43,9 +51,14 @@ export function papersAllowedOn(cycleType: string | null | undefined, utcDay: nu
  */
 export function matchPaperAt(
   papers: TimetablePaperRow[],
-  opts: { cycleType?: string | null; utcDay: number; nowMinutes: number },
+  opts: {
+    cycleType?: string | null
+    includeWeekends?: boolean
+    utcDay: number
+    nowMinutes: number
+  },
 ): MatchedPaper | null {
-  if (!papersAllowedOn(opts.cycleType, opts.utcDay)) return null
+  if (!papersAllowedOn(opts.cycleType, opts.utcDay, opts.includeWeekends)) return null
   for (const paper of papers) {
     const start = parseClockMinutes(paper.startTime)
     const end = parseClockMinutes(paper.endTime)

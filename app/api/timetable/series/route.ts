@@ -57,6 +57,8 @@ export async function GET(request: Request) {
         name: op.name,
         seriesYear: op.seriesYear,
         status: op.status,
+        cycleType: op.cycleType,
+        includeWeekends: op.includeWeekends,
         startDate: op.startDate,
         endDate: op.endDate,
         papers: stat?.papers ?? 0,

@@ -198,6 +198,9 @@ export const operations = pgTable('operations', {
   endDate: timestamp('end_date').notNull(),
   status: text('status').notNull().default('ACTIVE'), // PLANNING, ACTIVE, COMPLETED, ARCHIVED
   cycleType: text('cycle_type').notNull().default('WASSCE'), // BECE | WASSCE | NOVDEC | OTHER
+  // Weekend sittings. Default weekdays-only for WASSCE/BECE; NOVDEC runs are
+  // normally configured with weekends included.
+  includeWeekends: boolean('include_weekends').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow(),
 })
 

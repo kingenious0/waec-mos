@@ -111,13 +111,6 @@ export function MobileOfficerSheet({
       : `${dist} m away`
   const withinPerimeter = typeof dist === 'number' && dist <= radiusMeters
 
-  const normSchool = (v?: string | null) => (v || '').trim().toLowerCase()
-  const plannedMismatch = Boolean(
-    officer.plannedSchool &&
-      officer.arrivalSchool &&
-      normSchool(officer.plannedSchool) !== normSchool(officer.arrivalSchool),
-  )
-
   const lastPingIso = officer.lastPingAt
   const isStale = (() => {
     if (!lastPingIso) return false
@@ -130,7 +123,7 @@ export function MobileOfficerSheet({
     : null
   const lastSeen = lastPingIso
     ? `${formatRelativeTime(lastPingIso)} · ${lastPingGmt}`
-    : 'Never pinged'
+    : 'No check-in yet'
 
   const unitCode = getOfficerUnitCode(officer)
   const checkpoints = officer.checkpoints || []
@@ -217,7 +210,7 @@ export function MobileOfficerSheet({
             : 'border-[#22263C] bg-[#11131F] text-slate-500'
         }`}
       >
-        Last seen {formatRelativeTime(lastPingIso)}
+        {lastPingIso ? `Last seen ${formatRelativeTime(lastPingIso)}` : 'No check-in yet'}
       </span>
     </div>
   )
@@ -263,13 +256,6 @@ export function MobileOfficerSheet({
     <>
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-[#11131F] border border-[#22263C] px-3 py-2.5 flex flex-col">
-          <span className="text-xs font-sans text-slate-500 ">Speed</span>
-          <span className="text-lg font-semibold text-white tabular-nums leading-tight mt-0.5">
-            {typeof officer.speedKmh === 'number' ? officer.speedKmh : '--'}
-            <span className="text-xs font-medium text-slate-500 ml-1">km/h</span>
-          </span>
-        </div>
-        <div className="rounded-xl bg-[#11131F] border border-[#22263C] px-3 py-2.5 flex flex-col">
           <span className="text-xs font-sans text-slate-500 ">Range</span>
           <span className="text-lg font-semibold text-amber-400 tabular-nums leading-tight mt-0.5">
             {distLabel.replace(' away', '')}
@@ -277,8 +263,8 @@ export function MobileOfficerSheet({
         </div>
         <div className="rounded-xl bg-[#11131F] border border-[#22263C] px-3 py-2.5 flex flex-col">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-sans text-slate-500 ">Telemetry</span>
-            {isStale && (
+            <span className="text-xs font-sans text-slate-500 ">GPS Status</span>
+            {isStale && lastPingIso && (
               <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/15 px-1 py-px text-[8px] font-semibold text-amber-400">
                 STALE
               </span>
@@ -286,29 +272,12 @@ export function MobileOfficerSheet({
           </div>
           <span
             className={`text-sm font-semibold leading-tight mt-1 ${
-              officer.isOnline ? 'text-emerald-400' : 'text-slate-400'
+              lastPingIso && !isStale ? 'text-emerald-400' : 'text-amber-400'
             }`}
           >
-            {officer.isOnline ? 'Online' : 'Offline'}
+            {lastPingIso && !isStale ? 'Live' : 'Awaiting Check-In'}
           </span>
           <span className="text-xs text-slate-500 truncate tabular-nums">{lastSeen}</span>
-        </div>
-        <div className="rounded-xl bg-[#11131F] border border-[#22263C] px-3 py-2.5 flex flex-col">
-          <span className="text-xs font-sans text-slate-500 ">Battery</span>
-          <span
-            className={`text-lg font-semibold tabular-nums leading-tight mt-0.5 ${
-              typeof batteryVal === 'number' && batteryVal <= 20
-                ? 'text-status-sos'
-                : typeof batteryVal === 'number' && batteryVal <= 40
-                ? 'text-amber-400'
-                : 'text-emerald-400'
-            }`}
-          >
-            {batteryDisplay}
-            {typeof batteryVal === 'number' && (
-              <span className="text-xs font-medium text-slate-500 ml-1">%</span>
-            )}
-          </span>
         </div>
       </div>
 
@@ -316,18 +285,12 @@ export function MobileOfficerSheet({
       <div className="rounded-xl bg-[#11131F] border border-[#22263C] p-3">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-300 min-w-0">
           <Flag className="size-3.5 text-sky-400 shrink-0" />
-          <span className="truncate">
-            Planned: {officer.plannedSchool || officer.assignedCenter}
-          </span>
+          <span className="truncate">Assigned Group &amp; Region</span>
         </div>
-        {plannedMismatch && (
-          <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-xs font-semibold leading-snug text-amber-300">
-            <AlertTriangle className="size-3.5 shrink-0 mt-px" />
-            <span>
-              Arrived at {officer.arrivalSchool} instead of {officer.plannedSchool}
-            </span>
-          </p>
-        )}
+        <p className="mt-1 text-sm font-semibold text-slate-100 truncate">
+          {officer.group || 'Unassigned Group'}
+          {officer.region ? <span className="text-slate-500"> • {officer.region}</span> : null}
+        </p>
         <div className="flex items-end justify-between gap-3 mt-2">
           <div className="flex flex-col">
             <span className="text-xs font-sans text-slate-500 ">Distance from centre</span>
@@ -345,7 +308,7 @@ export function MobileOfficerSheet({
             }`}
           >
             {typeof dist !== 'number'
-              ? 'NO TELEMETRY'
+              ? 'NO CHECK-IN YET'
               : withinPerimeter
               ? `WITHIN ${radiusMeters}M`
               : 'OUTSIDE'}

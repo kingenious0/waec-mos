@@ -11,8 +11,7 @@ import {
   Camera,
   Maximize2,
   Download,
-  AlertTriangle,
-  Pencil,
+  BatteryMedium,
 } from 'lucide-react'
 import {
   getOfficerUnitCode,
@@ -30,10 +29,6 @@ interface OfficerTelematicsDrawerProps {
   onClose?: () => void
   onAcknowledgeSos?: (officer: FleetOfficer) => void
   onResolveSos?: (officer: FleetOfficer) => void
-  /** Every centre HQ may move this officer to. Omit to hide the correction tool. */
-  schoolOptions?: { id: string; name: string }[]
-  /** Move this officer to a different school for today. */
-  onChangeSchool?: (officer: FleetOfficer, centerId: string) => void | Promise<void>
   /** Rare on-request proof photo, with a fixed plain-language reason. */
   onRequestPhoto?: (officer: FleetOfficer, reason: string) => void | Promise<void>
 }
@@ -61,16 +56,11 @@ export function OfficerTelematicsDrawer({
   onClose,
   onAcknowledgeSos,
   onResolveSos,
-  schoolOptions,
-  onChangeSchool,
   onRequestPhoto,
 }: OfficerTelematicsDrawerProps) {
   const [photoFailed, setPhotoFailed] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [proofReason, setProofReason] = useState<string>(PROOF_REQUEST_REASONS[0])
-  const [schoolPickerOpen, setSchoolPickerOpen] = useState(false)
-  const [pickerCenterId, setPickerCenterId] = useState('')
-  const [savingSchool, setSavingSchool] = useState(false)
 
   const officerId = officer?.id
   // Pinned to the exact photo that fulfilled the latest request, when one exists.
@@ -80,8 +70,6 @@ export function OfficerTelematicsDrawer({
   useEffect(() => {
     setPhotoFailed(false)
     setLightboxOpen(false)
-    setSchoolPickerOpen(false)
-    setSavingSchool(false)
   }, [officerId])
 
   // Escape closes the lightbox
@@ -113,48 +101,32 @@ export function OfficerTelematicsDrawer({
       : `${dist}`
   const distUnit = dist === null || dist === undefined ? 'No ping' : dist >= 1000 ? 'km' : 'm'
 
-  const speedDisplay = typeof officer.speedKmh === 'number' ? String(officer.speedKmh) : '--'
-
   const batteryVal = officer.battery
-  const batteryDisplay = typeof batteryVal === 'number' ? `${batteryVal}%` : '--%'
-  const batteryHealth =
-    typeof batteryVal !== 'number'
-      ? 'No data'
-      : batteryVal <= 20
-      ? 'Critical'
-      : batteryVal <= 40
-      ? 'Low'
-      : 'Good'
+  const batteryDisplay = typeof batteryVal === 'number' ? `${batteryVal}%` : null
 
-  // Telemetry tile: Online/Offline + an explicit NO UPDATE tag when the last
-  // ping is older than 5 minutes.
+  // GPS tile: only a real, fresh ping counts as live. Anything else is
+  // honestly "Awaiting Check-In" (schools are dispatched verbally; there is
+  // no pre-planned route to show).
   const isTelemetryStale = (() => {
-    if (!officer.lastPingAt) return false
+    if (!officer.lastPingAt) return true
     const ts = Date.parse(officer.lastPingAt)
-    if (Number.isNaN(ts)) return false
+    if (Number.isNaN(ts)) return true
     return Date.now() - ts > 5 * 60 * 1000
   })()
-  const teleState = officer.isOnline ? 'Online' : 'Offline'
+  const gpsLive = Boolean(officer.hasLiveTelemetry) && !isTelemetryStale
+  const gpsStatusLabel = gpsLive ? 'Live' : 'Awaiting Check-In'
   const lastPingGmt = officer.lastPingAt
     ? new Date(officer.lastPingAt).toLocaleTimeString('en-GB', {
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: 'Africa/Accra',
       }) + ' GMT'
     : null
   const lastPingLine = officer.lastPingAt
     ? `${formatRelativeTime(officer.lastPingAt)} · ${lastPingGmt}`
-    : 'Never pinged'
+    : 'No check-in yet'
 
   const withinPerimeter = typeof dist === 'number' && dist <= radiusMeters
-
-  // Planned vs actual — an officer who turned up at the wrong school is an
-  // exception HQ must see, not a rendering detail.
-  const normSchool = (v?: string | null) => (v || '').trim().toLowerCase()
-  const plannedMismatch = Boolean(
-    officer.plannedSchool &&
-      officer.arrivalSchool &&
-      normSchool(officer.plannedSchool) !== normSchool(officer.arrivalSchool),
-  )
   const checkpoints = officer.checkpoints || []
   const sosAcknowledged = (officer.sosStatus || '').toUpperCase() === 'ACKNOWLEDGED'
 
@@ -271,9 +243,26 @@ export function OfficerTelematicsDrawer({
                   </span>
                 )}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5 truncate">
-                <span className="font-mono text-slate-400">{officer.staffId || 'No ID'}</span>
-                {officer.group && <span> · {officer.group}</span>}
+              <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5 min-w-0">
+                <span className="font-mono text-slate-400 truncate">
+                  {officer.staffId || 'No ID'}
+                </span>
+                {officer.group && <span className="truncate">· {officer.group}</span>}
+                {batteryDisplay && (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-px text-xs font-semibold tabular-nums ${
+                      (batteryVal ?? 100) <= 20
+                        ? 'border-status-sos/40 bg-status-sos/10 text-status-sos'
+                        : (batteryVal ?? 100) <= 40
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    }`}
+                    title="Phone battery"
+                  >
+                    <BatteryMedium className="size-3" aria-hidden="true" />
+                    {batteryDisplay}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -310,18 +299,10 @@ export function OfficerTelematicsDrawer({
           </div>
         </div>
 
-        {/* Live stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {/* Live stats — distance and an honest GPS state only. */}
+        <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-[#111522] border border-[#22263C] px-2.5 py-2 flex flex-col">
-            <span className="text-xs font-sans text-muted-foreground ">Speed</span>
-            <span className="text-base font-semibold font-sans text-foreground mt-0.5 tabular-nums leading-none">
-              {speedDisplay}
-            </span>
-            <span className="text-xs text-muted-foreground font-sans mt-0.5">km/h</span>
-          </div>
-
-          <div className="rounded-xl bg-[#111522] border border-[#22263C] px-2.5 py-2 flex flex-col">
-            <span className="text-xs font-sans text-muted-foreground ">Range</span>
+            <span className="text-xs font-sans text-muted-foreground">Range</span>
             <span className="text-base font-semibold font-sans text-amber-400 mt-0.5 tabular-nums leading-none">
               {distLabel}
             </span>
@@ -329,133 +310,32 @@ export function OfficerTelematicsDrawer({
           </div>
 
           <div className="rounded-xl bg-[#111522] border border-[#22263C] px-2.5 py-2 flex flex-col">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-sans text-muted-foreground ">Telemetry</span>
-              {isTelemetryStale && (
-                <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/15 px-1 py-px text-[8px] font-semibold text-amber-400">
-                  NO UPDATE
-                </span>
-              )}
-            </div>
+            <span className="text-xs font-sans text-muted-foreground">GPS Status</span>
             <span
               className={`text-sm font-semibold font-sans mt-1 leading-none ${
-                officer.isOnline ? 'text-emerald-400' : 'text-slate-400'
+                gpsLive ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
-              {teleState}
+              {gpsStatusLabel}
             </span>
             <span className="text-xs text-muted-foreground font-sans mt-0.5 truncate">
               {lastPingLine}
             </span>
           </div>
-
-          <div className="rounded-xl bg-[#111522] border border-[#22263C] px-2.5 py-2 flex flex-col">
-            <span className="text-xs font-sans text-muted-foreground ">Battery</span>
-            <span
-              className={`text-base font-semibold font-sans mt-0.5 tabular-nums leading-none ${
-                typeof batteryVal !== 'number'
-                  ? 'text-slate-400'
-                  : batteryVal <= 20
-                  ? 'text-status-sos'
-                  : batteryVal <= 40
-                  ? 'text-amber-400'
-                  : 'text-status-ok'
-              }`}
-            >
-              {batteryDisplay}
-            </span>
-            <span
-              className={`text-xs font-medium mt-0.5 ${
-                typeof batteryVal !== 'number'
-                  ? 'text-slate-500'
-                  : batteryVal <= 20
-                  ? 'text-status-sos'
-                  : 'text-status-ok'
-              }`}
-            >
-              {batteryHealth}
-            </span>
-          </div>
         </div>
 
-        {/* Assigned venue — where he should be, how far, in/out */}
+        {/* Assigned group & region — schools are dispatched verbally. */}
         <div className="rounded-xl bg-[#111522] border border-[#22263C] p-3.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium text-xs text-foreground min-w-0">
-              <Flag className="size-3.5 text-sky-400 shrink-0" />
-              <span className="truncate">
-                Planned: {officer.plannedSchool || officer.assignedCenter}
-              </span>
-            </div>
-            {schoolOptions && schoolOptions.length > 0 && onChangeSchool && !schoolPickerOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  const current =
-                    schoolOptions.find((o) => o.id === officer.plannedCenterId) ||
-                    schoolOptions.find((o) => o.name === officer.plannedSchool) ||
-                    schoolOptions[0]
-                  setPickerCenterId(current?.id || '')
-                  setSchoolPickerOpen(true)
-                }}
-                className="shrink-0 inline-flex items-center gap-1 h-7 rounded-lg border border-[#2A3048] bg-[#0A0D17] px-2 text-xs font-semibold text-slate-300 hover:text-white hover:border-slate-600 transition cursor-pointer"
-                title="Move this officer to another school today"
-              >
-                <Pencil className="size-3" />
-                Change
-              </button>
-            )}
+          <div className="flex items-center gap-2 font-medium text-xs text-foreground min-w-0">
+            <Flag className="size-3.5 text-sky-400 shrink-0" />
+            <span className="truncate">
+              Assigned Group &amp; Region
+            </span>
           </div>
-
-          {schoolPickerOpen && (
-            <div className="mt-2 flex items-center gap-2">
-              <select
-                value={pickerCenterId}
-                onChange={(e) => setPickerCenterId(e.target.value)}
-                aria-label="Choose today's school"
-                className="flex-1 min-w-0 h-11 rounded-lg border border-[#2A3048] bg-[#0A0D17] px-2.5 text-xs text-slate-200 focus:outline-hidden focus:border-indigo-400"
-              >
-                {schoolOptions!.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={savingSchool || !pickerCenterId}
-                onClick={async () => {
-                  if (!pickerCenterId || !onChangeSchool) return
-                  setSavingSchool(true)
-                  try {
-                    await onChangeSchool(officer, pickerCenterId)
-                    setSchoolPickerOpen(false)
-                  } finally {
-                    setSavingSchool(false)
-                  }
-                }}
-                className="h-11 shrink-0 rounded-lg bg-[#1E2B7B] hover:bg-[#28389E] border border-white/10 px-3.5 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
-              >
-                {savingSchool ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSchoolPickerOpen(false)}
-                className="h-11 shrink-0 rounded-lg border border-[#2A3048] bg-[#0A0D17] px-3 text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          {plannedMismatch && (
-            <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-xs font-semibold leading-snug text-amber-300">
-              <AlertTriangle className="size-3.5 shrink-0 mt-px" />
-              <span>
-                Arrived at {officer.arrivalSchool} instead of {officer.plannedSchool}
-              </span>
-            </p>
-          )}
+          <p className="mt-1 text-sm font-semibold text-slate-100 truncate">
+            {officer.group || 'Unassigned Group'}
+            {officer.region ? <span className="text-slate-500"> • {officer.region}</span> : null}
+          </p>
 
           <div className="flex items-end justify-between gap-3 mt-2">
             <div className="flex flex-col">
@@ -477,7 +357,7 @@ export function OfficerTelematicsDrawer({
               }`}
             >
               {typeof dist !== 'number'
-                ? 'NO LOCATION'
+                ? 'NO CHECK-IN YET'
                 : withinPerimeter
                 ? `WITHIN ${radiusMeters}M`
                 : 'OUTSIDE PERIMETER'}
@@ -492,7 +372,7 @@ export function OfficerTelematicsDrawer({
                   : 'At the centre'
                 : officer.hasLiveTelemetry
                 ? 'Live GPS Tracking'
-                : 'Awaiting GPS ping'}
+                : 'No check-in yet'}
             </span>
             <span className="text-slate-400 tabular-nums shrink-0 pl-2">
               Radius {radiusMeters}m

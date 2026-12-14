@@ -33,6 +33,8 @@ interface SeriesInfo {
   name: string
   seriesYear: number
   status: string
+  cycleType?: string
+  includeWeekends?: boolean
   startDate: string
   endDate: string
   papers: number
@@ -162,11 +164,20 @@ export function TimetablePanel() {
     null,
   )
   const [newSeriesOpen, setNewSeriesOpen] = useState(false)
-  const [newSeries, setNewSeries] = useState({
+  const [newSeries, setNewSeries] = useState<{
+    name: string
+    seriesYear: number
+    startDate: string
+    endDate: string
+    cycleType: 'WASSCE' | 'NOVDEC' | 'BECE' | 'OTHER'
+    includeWeekends: boolean
+  }>({
     name: '2026 WASSCE PC First Series',
     seriesYear: 2026,
     startDate: '',
     endDate: '',
+    cycleType: 'WASSCE',
+    includeWeekends: false,
   })
   const [newSeriesBusy, setNewSeriesBusy] = useState(false)
 
@@ -386,6 +397,8 @@ export function TimetablePanel() {
           startDate: newSeries.startDate,
           endDate: newSeries.endDate,
           status: 'PLANNING',
+          cycleType: newSeries.cycleType,
+          includeWeekends: newSeries.includeWeekends,
         }),
       })
       const data = await res.json()
@@ -411,22 +424,61 @@ export function TimetablePanel() {
     setDraft({ ...row })
   }
 
+  const startAddPaper = () => {
+    setEditingRow('new')
+    setDraft({
+      examDate: new Date().toISOString().slice(0, 10),
+      sessionSlot: 'MORNING',
+      paperCode: '',
+      paperName: '',
+      startTime: '',
+      endTime: '',
+      needsCouncilTime: false,
+      isNewCurriculum: false,
+      sortOrder: 9999,
+    })
+  }
+
   const saveEdit = async () => {
     if (!editingRow) return
+    const isNew = editingRow === 'new'
+    if (isNew && (!draft.examDate || !draft.paperName?.trim())) {
+      showFeedback('err', 'A date and paper name are required.')
+      return
+    }
     try {
       const res = await fetch('/api/timetable', {
-        method: 'PUT',
+        method: isNew ? 'POST' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ ...draft, id: editingRow }),
+        body: JSON.stringify(
+          isNew
+            ? {
+                operationId: activeSeriesId,
+                examDate: draft.examDate,
+                sessionSlot: draft.sessionSlot || 'MORNING',
+                paperCode: draft.paperCode || null,
+                paperName: draft.paperName,
+                startTime: draft.startTime || null,
+                endTime: draft.endTime || null,
+                needsCouncilTime: Boolean(draft.needsCouncilTime),
+                isNewCurriculum: Boolean(draft.isNewCurriculum),
+              }
+            : { ...draft, id: editingRow },
+        ),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Could not save.')
-      setPapers((prev) =>
-        prev.map((p) => (p.id === editingRow ? ({ ...p, ...draft } as PaperRow) : p)),
-      )
+      if (isNew) {
+        if (activeSeriesId) await loadPapers(activeSeriesId)
+        showFeedback('ok', 'Paper added.')
+      } else {
+        setPapers((prev) =>
+          prev.map((p) => (p.id === editingRow ? ({ ...p, ...draft } as PaperRow) : p)),
+        )
+        showFeedback('ok', 'Paper updated.')
+      }
       setEditingRow(null)
-      showFeedback('ok', 'Paper updated.')
     } catch (err) {
       showFeedback('err', err instanceof Error ? err.message : 'Could not save the paper.')
     }
@@ -449,6 +501,30 @@ export function TimetablePanel() {
   }
 
   /* ---------------- Deployments ---------------- */
+
+  const archiveSeries = async (s: SeriesInfo) => {
+    if (
+      !window.confirm(
+        `Archive “${s.name}”? Its papers stay read-only in History; you can still unarchive from the database if needed.`,
+      )
+    ) {
+      return
+    }
+    try {
+      const res = await fetch('/api/operations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ id: s.id, status: 'ARCHIVED' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not archive the series.')
+      showFeedback('ok', `${s.name} archived. Its logs are preserved in History.`)
+      await loadSeries()
+    } catch (err) {
+      showFeedback('err', err instanceof Error ? err.message : 'Could not archive the series.')
+    }
+  }
 
   const clearTimetable = async () => {
     if (!activeSeries) return
@@ -566,14 +642,46 @@ export function TimetablePanel() {
   }, [series])
 
   const papersByDate = useMemo(() => {
+    // Deduplicate by (series, exam date, paper code) so a re-imported or
+    // double-inserted paper never renders the same date/paper twice. Series is
+    // implicit here (papers are already scoped to the active series).
+    const seen = new Set<string>()
     const map = new Map<string, PaperRow[]>()
     for (const p of papers) {
+      const key = `${p.examDate}|${(p.paperCode || p.paperName).trim().toLowerCase()}`
+      if (seen.has(key)) continue
+      seen.add(key)
       const list = map.get(p.examDate) || []
       list.push(p)
       map.set(p.examDate, list)
     }
+    for (const list of map.values()) {
+      list.sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99') || a.sortOrder - b.sortOrder)
+    }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b))
   }, [papers])
+
+  // Clock tick for the "ACTIVE NOW" badge (refreshes each minute).
+  const [nowTick, setNowTick] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  const nowClock = useMemo(() => {
+    const d = new Date(nowTick)
+    return { date: d.toISOString().slice(0, 10), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() }
+  }, [nowTick])
+  const parseHm = (v?: string | null): number | null => {
+    const m = String(v || '').match(/(\d{1,2}):(\d{2})/)
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null
+  }
+  const isPaperActiveNow = (p: PaperRow): boolean => {
+    if (p.examDate !== nowClock.date) return false
+    const start = parseHm(p.startTime)
+    const end = parseHm(p.endTime)
+    if (start === null || end === null) return false
+    return nowClock.minutes >= start && nowClock.minutes <= end
+  }
 
   const pendingCouncil = papers.filter((p) => p.needsCouncilTime).length
 
@@ -600,8 +708,9 @@ export function TimetablePanel() {
             Examination timetable
           </h2>
           <p className="text-[12px] text-muted-foreground mt-1">
-            What each monitored centre writes on every exam day. Import a timetable, then deploy who
-            covers each centre — officers resolve their paper automatically on the day.
+            Upload or manage the official exam timetable. When field officers check in at any
+            centre, the system automatically matches the current date and timestamp to the active
+            paper.
           </p>
         </div>
         <button
@@ -675,12 +784,15 @@ export function TimetablePanel() {
                     className={`text-xs font-mono px-2 py-0.5 rounded-full border ${
                       s.status === 'ACTIVE'
                         ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                        : s.status === 'COMPLETED'
+                        : s.status === 'COMPLETED' || s.status === 'ARCHIVED'
                         ? 'border-slate-500/30 bg-slate-500/10 text-slate-300'
                         : 'border-sky-500/30 bg-sky-500/10 text-sky-300'
                     }`}
                   >
                     {s.status}
+                  </span>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded-full border border-[#2A3048] bg-[#0A0D17] text-slate-300">
+                    {s.cycleType || 'WASSCE'} · {s.includeWeekends ? 'weekends' : 'weekdays'}
                   </span>
                 </div>
                 {s.lastImport && (
@@ -714,6 +826,15 @@ export function TimetablePanel() {
                     Import / Replace
                   </button>
                 </div>
+                {s.status !== 'ARCHIVED' && (
+                  <button
+                    type="button"
+                    onClick={() => void archiveSeries(s)}
+                    className="mt-1.5 w-full rounded-lg border border-[#22263C] bg-transparent px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:border-rose-500/40 hover:text-rose-300 transition cursor-pointer"
+                  >
+                    Archive series
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -741,9 +862,7 @@ export function TimetablePanel() {
 
       {/* Papers view — only when a series is open */}
       {activeSeries && (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
-          {/* Papers list — left column on desktop, below the deployment panel on mobile */}
-          <div className="order-2 xl:order-1 xl:col-span-2 rounded-2xl border border-[#22263C] bg-[#0E1220] overflow-hidden">
+        <div className="rounded-2xl border border-[#22263C] bg-[#0E1220] overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-5 py-4 border-b border-[#22263C]">
               <div>
                 <h3 className="text-sm font-semibold text-white">{activeSeries.name}</h3>
@@ -755,8 +874,23 @@ export function TimetablePanel() {
                   {' · '}
                   {pendingCouncil} awaiting times from WAEC
                 </p>
+                {!activeSeries.includeWeekends &&
+                  [0, 6].includes(new Date().getUTCDay()) && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
+                      <AlertTriangle className="size-3.5" />
+                      No paper scheduled — Weekend
+                    </p>
+                  )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={startAddPaper}
+                  className="rounded-lg border border-[#22263C] bg-[#0A0D17] hover:border-indigo-500/50 px-3 py-2 text-xs font-semibold text-slate-200 transition cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Plus className="size-3.5" />
+                  Add paper
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -786,6 +920,75 @@ export function TimetablePanel() {
               </div>
             ) : (
               <div className="max-h-[560px] overflow-y-auto divide-y divide-[#1A1E32]">
+                {editingRow === 'new' && (
+                  <div className="m-3 rounded-xl border border-indigo-500/40 bg-[#0A0D17] p-2.5 grid grid-cols-2 sm:grid-cols-6 gap-2 items-center">
+                    <input
+                      type="date"
+                      value={draft.examDate || ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, examDate: e.target.value }))}
+                      aria-label="New paper date"
+                      className="rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    />
+                    <select
+                      value={draft.sessionSlot || 'MORNING'}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, sessionSlot: e.target.value as any }))
+                      }
+                      aria-label="New paper session"
+                      className="rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    >
+                      <option value="MORNING">Morning</option>
+                      <option value="AFTERNOON">Afternoon</option>
+                      <option value="FULL_DAY">Full day</option>
+                    </select>
+                    <input
+                      value={draft.paperCode || ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, paperCode: e.target.value }))}
+                      placeholder="Code"
+                      aria-label="New paper code"
+                      className="rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      value={draft.startTime || ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, startTime: e.target.value }))}
+                      placeholder="09:00"
+                      aria-label="New paper start time"
+                      className="rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      value={draft.endTime || ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, endTime: e.target.value }))}
+                      placeholder="11:00"
+                      aria-label="New paper end time"
+                      className="rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    />
+                    <div className="flex items-center gap-1.5 justify-end">
+                      <button
+                        type="button"
+                        onClick={saveEdit}
+                        className="p-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30"
+                        aria-label="Save new paper"
+                      >
+                        <Check className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingRow(null)}
+                        className="p-1.5 rounded-lg border border-[#22263C] text-slate-400 hover:text-white"
+                        aria-label="Cancel new paper"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                    <input
+                      value={draft.paperName || ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, paperName: e.target.value }))}
+                      placeholder="Subject / paper name"
+                      aria-label="New paper name"
+                      className="col-span-2 sm:col-span-6 rounded-lg border border-[#22263C] bg-[#0E1220] px-2 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                )}
                 {papersByDate.map(([date, rows]) => (
                   <div key={date} className="px-4 sm:px-5 py-3 bg-indigo-500/[0.03]">
                     <div className="mb-2 pl-2 border-l-2 border-[#F6D300]/60 text-xs font-semibold text-[#F6D300]">
@@ -877,6 +1080,11 @@ export function TimetablePanel() {
                             >
                               {slotLabel(p.sessionSlot)}
                             </span>
+                            {isPaperActiveNow(p) && (
+                              <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-300">
+                                ACTIVE NOW
+                              </span>
+                            )}
                             <span className="font-mono text-xs text-slate-500 w-16 sm:w-20 shrink-0 truncate">
                               {p.paperCode || '—'}
                             </span>
@@ -957,148 +1165,6 @@ export function TimetablePanel() {
               </div>
             )}
           </div>
-
-          {/* Deploy who covers each centre — first on mobile, sticky side panel on desktop */}
-          <div className="order-1 xl:order-2 xl:col-span-1 xl:sticky xl:top-5 rounded-2xl border border-[#22263C] bg-[#0E1220] p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3 mb-1.5">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <UserCheck className="size-4 text-[#F6D300]" />
-                Who covers which centre
-              </h3>
-              <span className="text-xs font-mono px-2 py-0.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
-                {deployments.length} assigned
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-              Officers see their paper automatically from this.{' '}
-              <span className="text-slate-400">Whole series</span> = same centre every day;{' '}
-              <span className="text-slate-400">one day</span> = override for a single sitting
-              (relief).
-            </p>
-
-            <div className="space-y-2 mb-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-500 mb-1 block">Officer</span>
-                <select
-                  value={deployOfficerId}
-                  onChange={(e) => setDeployOfficerId(e.target.value)}
-                  className="w-full rounded-lg border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="">Choose officer…</option>
-                  {officers.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                      {o.staffId ? ` (${o.staffId})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-500 mb-1 block">Centre</span>
-                <select
-                  value={deployCenterId}
-                  onChange={(e) => setDeployCenterId(e.target.value)}
-                  className="w-full rounded-lg border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="">Choose centre…</option>
-                  {centers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.code})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block">
-                  <span className="text-xs font-semibold text-slate-500 mb-1 block">Coverage</span>
-                  <select
-                    value={deployScope}
-                    onChange={(e) => setDeployScope(e.target.value as any)}
-                    className="w-full rounded-lg border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
-                  >
-                    <option value="anchor">Whole series</option>
-                    <option value="day">One day</option>
-                  </select>
-                </label>
-                {deployScope === 'day' ? (
-                  <label className="block">
-                    <span className="text-xs font-semibold text-slate-500 mb-1 block">Day</span>
-                    <input
-                      type="date"
-                      value={deployDate}
-                      onChange={(e) => setDeployDate(e.target.value)}
-                      className="w-full rounded-lg border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
-                    />
-                  </label>
-                ) : (
-                  <label className="block">
-                    <span className="text-xs font-semibold text-slate-500 mb-1 block">Role</span>
-                    <select
-                      value={deployRole}
-                      onChange={(e) => setDeployRole(e.target.value)}
-                      className="w-full rounded-lg border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
-                    >
-                      <option value="MONITOR">Monitor</option>
-                      <option value="GROUP_LEADER">Group leader</option>
-                      <option value="RELIEF">Relief</option>
-                    </select>
-                  </label>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={deployOfficer}
-                disabled={deployBusy || !deployOfficerId || !deployCenterId}
-                className="w-full rounded-lg bg-[#1E2B7B] hover:bg-[#273a9c] disabled:opacity-50 disabled:cursor-not-allowed px-3 py-3 text-xs font-semibold text-white transition cursor-pointer"
-              >
-                {deployBusy ? 'Saving…' : 'Deploy to centre'}
-              </button>
-            </div>
-
-            <div className="border-t border-[#1A1E32] pt-3 max-h-64 overflow-y-auto divide-y divide-[#1A1E32]">
-              {deployments.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-500 leading-relaxed">
-                  No one deployed yet.
-                  <br />
-                  <span className="text-slate-600">
-                    Pick an officer and a centre, then tap Deploy — officers will see their paper on
-                    their phones.
-                  </span>
-                </div>
-              ) : (
-                deployments.map((d) => (
-                  <div key={d.id} className="py-2.5 flex items-center gap-2.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-100 truncate">
-                        {d.officerName}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">
-                        {d.centerName} ·{' '}
-                        {d.deploymentDate
-                          ? formatDate(d.deploymentDate).replace(/,.*$/, '')
-                          : 'Whole series'}{' '}
-                        ·{' '}
-                        {d.shiftRole === 'GROUP_LEADER'
-                          ? 'Group leader'
-                          : d.shiftRole === 'RELIEF'
-                          ? 'Relief'
-                          : 'Monitor'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeDeployment(d.id)}
-                      className="p-2 rounded-lg text-slate-500 hover:text-rose-400 transition"
-                      aria-label={`Remove ${d.officerName} from ${d.centerName}`}
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {/* ---------------- Delete timetable confirmation ---------------- */}
@@ -1195,6 +1261,55 @@ export function TimetablePanel() {
                 placeholder="e.g. 2026 WASSCE PC First Series"
               />
             </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block text-xs font-semibold text-slate-300">
+                Exam type
+                <select
+                  value={newSeries.cycleType}
+                  onChange={(e) => {
+                    const cycleType = e.target.value as typeof newSeries.cycleType
+                    setNewSeries((n) => ({
+                      ...n,
+                      cycleType,
+                      // NOVDEC sits at weekends by default; the toggle can still override.
+                      includeWeekends: cycleType === 'NOVDEC' ? true : n.includeWeekends,
+                    }))
+                  }}
+                  className="mt-1 w-full rounded-xl border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="WASSCE">WASSCE (School Candidates)</option>
+                  <option value="NOVDEC">NOVDEC (Private Candidates)</option>
+                  <option value="BECE">BECE</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+              <label className="flex items-start justify-between gap-2 rounded-xl border border-[#22263C] bg-[#0A0D17] px-3 py-2.5 cursor-pointer">
+                <span className="text-xs font-semibold text-slate-300">
+                  {newSeries.includeWeekends ? 'Include weekends (Sat–Sun)' : 'Weekdays only (Mon–Fri)'}
+                  <span className="block font-normal text-slate-500 mt-0.5">
+                    Weekend days then show “No paper scheduled”.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newSeries.includeWeekends}
+                  aria-label="Include weekend papers"
+                  onClick={() =>
+                    setNewSeries((n) => ({ ...n, includeWeekends: !n.includeWeekends }))
+                  }
+                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                    newSeries.includeWeekends ? 'bg-[#3B82F6]' : 'bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow-md transition ${
+                      newSeries.includeWeekends ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </label>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               <label className="block text-xs font-semibold text-slate-300">
                 Year
