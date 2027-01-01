@@ -153,6 +153,20 @@ The current legacy `lint` script calls `next lint`, which Next.js 16 removed.
 An ESLint configuration needs to be set up separately; the production build is
 not a lint substitute. Run `npx tsc --noEmit` for a separate TypeScript check.
 
+## Pull request quality gate
+
+The [quality gate workflow](.github/workflows/quality-gate.yml) runs on pull
+requests targeting `main` and pushes to `main`. It installs locked dependencies,
+runs the regression suite, builds the production bundle, and checks TypeScript.
+It uses non-live placeholder configuration and read-only repository permissions.
+
+For safe automatic merging, require the **Validate tests, build and types** check
+on `main` in GitHub branch protection, require branches to be up to date, and
+enable GitHub's repository auto-merge setting. Open a PR and enable auto-merge
+only on reviewed, low-risk changes. Security, authentication, database migrations,
+production configuration and emergency workflows still require manual review.
+A green quality gate is not a substitute for real-device or staging QA.
+
 ---
 
 ## 📄 License & Confidentiality
