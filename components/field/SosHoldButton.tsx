@@ -18,17 +18,18 @@ import {
   sosCountdownLabel,
   sosHoldProgress,
   sosResultLabel,
+  type SosDeliveryStatus,
 } from '@/lib/field/sos'
 
 interface SosHoldButtonProps {
-  onTriggerSos: () => Promise<void> | void
+  onTriggerSos: () => Promise<SosDeliveryStatus>
   isOffline?: boolean
   /** dock = wide bar in the action dock; floating = fixed thumb-zone pill */
   variant?: 'dock' | 'floating'
   className?: string
 }
 
-type Phase = 'idle' | 'sent' | 'cancelled'
+type Phase = 'idle' | 'sending' | 'cancelled' | SosDeliveryStatus
 
 const RING_RADIUS = 18
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -79,13 +80,16 @@ export function SosHoldButton({
     startRef.current = null
     setHolding(false)
     setProgress(1)
-    setPhase('sent')
-    vibrate([140, 70, 240])
+    setPhase('sending')
+    let result: SosDeliveryStatus = 'failed'
     try {
-      await onTriggerSos()
+      result = await onTriggerSos()
     } catch {
-      // The page shows a toast if dispatch fails; never leave the button stuck.
+      // Never announce success if the dispatch throws or returns no receipt.
     }
+    if (!mountedRef.current) return
+    setPhase(result)
+    if (result === 'sent') vibrate([140, 70, 240])
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current)
     resetTimerRef.current = setTimeout(() => {
       if (mountedRef.current) reset()
@@ -107,7 +111,7 @@ export function SosHoldButton({
   )
 
   const start = useCallback(() => {
-    if (phase !== 'idle' || holding) return
+    if (phase !== 'idle' || holding || startRef.current !== null) return
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current)
     setHolding(true)
@@ -118,7 +122,7 @@ export function SosHoldButton({
   }, [holding, phase, step])
 
   const cancel = useCallback(() => {
-    if (!holding || phase !== 'idle') return
+    if (startRef.current === null || phase !== 'idle') return
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
     frameRef.current = null
     startRef.current = null
@@ -146,21 +150,16 @@ export function SosHoldButton({
     }
   }
 
-  const feedback =
-    phase === 'sent'
-      ? sosResultLabel(isOffline)
-      : phase === 'cancelled'
-      ? 'Cancelled — hold again to send help'
-      : null
+  const feedback = phase === 'sent' || phase === 'queued' || phase === 'failed'
+    ? sosResultLabel(phase)
+    : phase === 'cancelled' ? 'Cancelled — hold again to send help' : null
 
-  const subLabel =
-    phase === 'sent'
-      ? 'Regional Command alerted'
-      : holding
-      ? sosCountdownLabel(progress)
-      : isOffline
-      ? 'Hold 1s to save — sends when online'
-      : 'Hold 1s to send help now'
+  const subLabel = phase === 'sending' ? 'Sending — awaiting receipt'
+    : phase === 'sent' ? 'SOS recorded'
+    : phase === 'queued' ? 'Saved on device — not sent'
+    : phase === 'failed' ? 'Delivery not confirmed'
+    : holding ? sosCountdownLabel(progress)
+    : isOffline ? 'Hold 1s to save — sends when online' : 'Hold 1s to send help now'
 
   const ring = (
     <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
@@ -196,19 +195,13 @@ export function SosHoldButton({
 
   return (
     <div
-      className={variant === 'floating' ? 'fixed right-4 z-40 lg:hidden' : `relative ${className}`}
-      style={
-        variant === 'floating'
-          ? // Sits clear above the fixed mobile action dock (~84px + safe area).
-            { bottom: 'calc(6.5rem + env(safe-area-inset-bottom, 0px))' }
-          : undefined
-      }
+      className={variant === 'floating' ? 'fixed right-4 bottom-[calc(6.5rem+env(safe-area-inset-bottom,0px))] z-40 lg:bottom-5' : `relative ${className}`}
     >
       {feedback && (
         <div
           role="status"
           aria-live="polite"
-          className={`absolute left-0 right-0 -top-11 z-10 mx-auto w-max max-w-[90vw] rounded-xl px-3 py-2 text-center text-xs font-medium shadow-lg ${
+          className={`absolute right-0 bottom-full mb-2 z-10 w-max max-w-[min(90vw,26rem)] rounded-xl px-3 py-2 text-center text-xs font-medium shadow-lg ${
             phase === 'sent' ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-[#1A1204]'
           }`}
         >
@@ -218,7 +211,8 @@ export function SosHoldButton({
 
       <button
         type="button"
-        aria-label="Emergency SOS. Press and hold for one second to send your location to Regional Command."
+        aria-label="Emergency SOS. Press and hold for one second to send an alert to Regional Command."
+        aria-busy={phase === 'sending'}
         onPointerDown={(event) => {
           event.preventDefault()
           event.currentTarget.focus()
@@ -227,6 +221,7 @@ export function SosHoldButton({
         onPointerUp={cancel}
         onPointerCancel={cancel}
         onPointerLeave={cancel}
+        onBlur={cancel}
         onContextMenu={(event) => event.preventDefault()}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
@@ -247,7 +242,7 @@ export function SosHoldButton({
         </span>
 
         {variant === 'floating' ? (
-          <span className="text-base font-semibold">SOS</span>
+          <span className="text-left leading-tight"><span className="block text-sm font-semibold">Emergency SOS</span><span className="block text-[11px] text-white/85">{subLabel}</span></span>
         ) : (
           <>
             <span className="min-w-0 flex-1 text-left leading-tight">

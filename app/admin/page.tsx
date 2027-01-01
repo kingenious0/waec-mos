@@ -546,7 +546,7 @@ export default function AdminPage() {
           String(s.role || '').toUpperCase(),
         )
       ) {
-        router.push('/field')
+        window.location.replace('/field')
         return
       }
       if ((s as any).mustChangePassword) {

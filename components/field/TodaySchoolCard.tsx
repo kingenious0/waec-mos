@@ -213,7 +213,7 @@ export function TodaySchoolCard({
                   type="button"
                   aria-pressed={viewedDate === option.value}
                   onClick={() => onRosterDateChange?.(option.value)}
-                  className={`min-h-8 rounded-full px-3 text-[11px] font-semibold transition cursor-pointer ${
+                  className={`min-h-11 rounded-full px-3 text-[11px] font-semibold transition cursor-pointer ${
                     viewedDate === option.value
                       ? 'bg-[#1E2B7B] text-white'
                       : 'text-slate-400 hover:text-white'
@@ -287,7 +287,7 @@ export function TodaySchoolCard({
                       type="button"
                       onClick={() => setSelfPickerOpen(true)}
                       aria-label={m.planned ? 'Change my school' : 'Choose my school'}
-                      className="mt-0.5 min-h-9 px-1 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+                      className="mt-0.5 min-h-11 px-2 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
                     >
                       {m.planned ? 'Change' : 'Choose school'}
                     </button>
@@ -374,6 +374,7 @@ export function TodaySchoolCard({
       <SchoolPickerSheet
         open={selfPickerOpen}
         title="Choose my school"
+        requireConfirmation
         subtitle={
           isTodayView
             ? (regionName ? `${formatRegionLabel(regionName)} · today` : 'Today')

@@ -41,7 +41,7 @@ export function FieldHeader({
     <header className="w-full shrink-0 z-30 px-4 py-3 bg-[#0A0D18]/95 border-b border-[#1A2035] flex items-center justify-between font-sans select-none">
       {/* --- MOBILE HEADER (< 1024px) --- */}
       <div className="flex lg:hidden items-center justify-between w-full">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2">
           <div className="relative shrink-0">
             <div className="size-10 rounded-full bg-[#F6D300] flex items-center justify-center font-semibold text-black text-base shadow-sm">
               {initials}
@@ -55,8 +55,8 @@ export function FieldHeader({
               </span>
             )}
           </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-semibold text-white tracking-tight leading-snug">
+          <div className="min-w-0 flex flex-col">
+            <span title={officerName} className="truncate text-sm font-semibold text-white tracking-tight leading-snug">
               {officerName}
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-slate-400 font-medium leading-none mt-0.5">
@@ -71,9 +71,9 @@ export function FieldHeader({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs tabular-nums border ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] tabular-nums border ${
               isLowBattery
                 ? 'bg-amber-950/40 border-amber-500/40 text-amber-300'
                 : 'bg-[#12192A] border-[#1E2942] text-slate-200'
@@ -82,7 +82,7 @@ export function FieldHeader({
             <span
               className={`size-2 rounded-full ${isGpsActive ? 'bg-emerald-400' : 'bg-rose-400'}`}
             />
-            <span className="font-medium">GPS · {batteryDisplay}</span>
+            <span className="flex flex-col font-medium leading-tight"><span>{isGpsActive ? 'GPS active' : 'GPS offline'}</span><span>Battery {batteryDisplay}</span></span>
           </div>
 
           <button
@@ -90,7 +90,7 @@ export function FieldHeader({
             onClick={onOpenProfile}
             title={`View profile for ${officerName}`}
             aria-label={`Open profile for ${officerName}`}
-            className="size-10 rounded-full bg-[#1E294B] text-sky-300 flex items-center justify-center border border-sky-400/25 hover:border-sky-400 transition cursor-pointer overflow-hidden shrink-0"
+            className="size-11 rounded-full bg-[#1E294B] text-sky-300 flex items-center justify-center border border-sky-400/25 hover:border-sky-400 transition cursor-pointer overflow-hidden shrink-0"
           >
             {session?.photo ? (
               // eslint-disable-next-line @next/next/no-img-element

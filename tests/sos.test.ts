@@ -33,7 +33,8 @@ describe('emergency SOS gesture', () => {
   })
 
   it('tells the officer exactly what happened', () => {
-    expect(sosResultLabel(false)).toContain('Regional Command')
-    expect(sosResultLabel(true)).toContain('back online')
+    expect(sosResultLabel('sent')).toContain('response not yet confirmed')
+    expect(sosResultLabel('queued')).toContain('not sent yet')
+    expect(sosResultLabel('failed')).toContain('not confirmed')
   })
 })

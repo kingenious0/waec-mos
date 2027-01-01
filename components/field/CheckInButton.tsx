@@ -8,6 +8,8 @@ interface CheckInButtonProps {
   distanceMeters: number | null
   geofenceRadius?: number
   isCheckedIn: boolean
+  hasAssignedCentre?: boolean
+  assignmentLoading?: boolean
   onCheckIn: () => void
   onCheckOut?: () => void
 }
@@ -17,6 +19,8 @@ export function CheckInButton({
   distanceMeters,
   geofenceRadius = 150,
   isCheckedIn,
+  hasAssignedCentre = true,
+  assignmentLoading = false,
   onCheckIn,
   onCheckOut,
 }: CheckInButtonProps) {
@@ -66,12 +70,12 @@ export function CheckInButton({
     return (
       <button
         type="button"
+        disabled
         aria-disabled="true"
-        onClick={() => {}}
         className="w-full h-[60px] rounded-xl font-semibold text-sm tracking-wide flex items-center justify-center gap-2 border border-dashed border-[#283556] bg-[#0D111D]/80 text-slate-400 cursor-not-allowed select-none transition"
       >
         <span>
-          {excessDistance === null
+          {assignmentLoading ? 'Loading your assignment…' : !hasAssignedCentre ? 'Choose your school first' : excessDistance === null
             ? 'Awaiting GPS fix to check in'
             : `Check in opens ${
                 excessDistance >= 1000

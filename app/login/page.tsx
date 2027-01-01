@@ -116,7 +116,8 @@ export default function LoginPage() {
         setErrorMsg('Unauthorized: Admin access required.')
         setLoading(false)
       } else {
-        router.push(data.user?.mustChangePassword ? '/choose-pin' : '/field')
+        if (data.user?.mustChangePassword) router.push('/choose-pin')
+        else window.location.replace('/field') // Load the field-only camera permission policy.
       }
     } catch {
       setErrorMsg('Could not reach the portal. Check your connection and try again.')

@@ -182,7 +182,7 @@ export function StatusCard({
             No Examination Centre Assigned
           </div>
           <div className="text-sm text-slate-400 mt-0.5">
-            Contact Regional Command to assign a center before check-in
+            Choose your school in My Group after your leader’s instructions, or contact Regional Command.
           </div>
         </div>
       </div>
