@@ -1,6 +1,6 @@
 # WAEC Monitoring & Operations System (WAEC MOS)
 
-[![Next.js](https://img.shields.io/badge/Next.js-16.4.3-black?style=flat&logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4.6-black?style=flat&logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-blue?style=flat&logo=react)](https://react.dev/)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-v4-38bdf8?style=flat&logo=tailwindcss)](https://tailwindcss.com/)
 [![Database](https://img.shields.io/badge/PostgreSQL-Neon-00e599?style=flat&logo=postgresql)](https://neon.tech/)
@@ -24,8 +24,8 @@ The **WAEC Monitoring & Operations System (MOS)** is a centralized, role-based o
 
 | Layer | Technology |
 | :--- | :--- |
-| **Framework** | [Next.js 16.4.3](https://nextjs.org/) (App Router, Server Actions, Route Handlers) |
-| **Language & Runtime** | [TypeScript 5.7](https://www.typescriptlang.org/) / Node.js 20+ / pnpm |
+| **Framework** | [Next.js 16.4.6](https://nextjs.org/) (App Router, Server Actions, Route Handlers) |
+| **Language & Runtime** | [TypeScript 5.7](https://www.typescriptlang.org/) / Node.js 20.9+ / npm |
 | **Frontend & UI** | [React 19](https://react.dev/), [Tailwind CSS v4](https://tailwindcss.com/), [Lucide React](https://lucide.dev/) |
 | **Component Primitives**| `@base-ui/react`, Radix UI / shadcn style conventions |
 | **Authentication** | [Better Auth](https://www.better-auth.com/) (Email & Staff ID credential strategy, session tokens) |
@@ -39,34 +39,35 @@ The **WAEC Monitoring & Operations System (MOS)** is a centralized, role-based o
 ```plaintext
 waec-mos/
 ├── app/
-│   ├── (auth)/                 # Public auth flows (Login, Forgot Password, Force Change Password)
-│   │   ├── login/
-│   │   ├── change-password/
-│   │   └── forgot-password/
-│   ├── (dashboard)/            # Authenticated role-scoped consoles
-│   │   ├── admin/              # Super Admin & National Admin interfaces
-│   │   ├── regional/           # Regional Coordinator dashboard
-│   │   ├── supervisor/         # Cluster supervisor patrols & dispatch
-│   │   └── field/              # Field officer mobile workspace
-│   ├── api/                    # API Route Handlers (Auth, Telemetry, Incidents, Reports)
-│   ├── globals.css             # Tailwind CSS v4 design tokens and theme variables
-│   ├── layout.tsx              # Root HTML wrapper with analytics and fonts
-│   └── page.tsx                # Dynamic portal entrypoint / prototype demo switcher
+│   ├── login/                  # Sign-in
+│   ├── request-access/         # Access request
+│   ├── forgot-password/        # Account recovery
+│   ├── change-password/        # Password change
+│   ├── choose-pin/             # Field officer PIN setup
+│   ├── admin/                  # Command dashboard
+│   ├── field/                  # Field officer workspace
+│   ├── profile/                # User profile
+│   ├── api/                    # API route handlers
+│   ├── globals.css             # Theme and layout styles
+│   ├── layout.tsx              # Root layout
+│   └── page.tsx                # Application entrypoint
 ├── components/
-│   ├── command/                # HQ command console components (MapPanel, Telemetry, Fleet)
-│   ├── field/                  # Field terminal UI (GeofenceChecker, SOSButton, DutyStatus)
-│   ├── shared/                 # Common UI components (Header, Badges, Modals, Breadcrumbs)
-│   └── ui/                     # Primitives (Button, Input, Card, Dropdown, Table)
+│   ├── admin/                  # Command console and admin panels
+│   ├── field/                  # Field officer UI
+│   ├── auth/                   # Authentication UI
+│   ├── emergency/              # Emergency UI
+│   └── ui/                     # Shared UI primitives
 ├── lib/
-│   ├── auth/                   # Better Auth configuration, client, and session utilities
-│   ├── db/                     # Database connection pool (Neon) and Drizzle schema definitions
-│   └── utils.ts                # Styling helpers (clsx, twMerge) and geofence math
-├── public/
-│   ├── images/                 # Local official assets (WAEC Crest/Logo)
-│   └── icons/                  # PWA icons and app manifest assets
-├── PRD.md                      # Official Product Requirements Document
-├── README.md                   # Project documentation & engineering handbook
-└── package.json                # Project dependencies and operational scripts
+│   ├── auth/                   # Authentication and access utilities
+│   ├── db/                     # Database connection and Drizzle schema
+│   └── utils.ts                # Styling helpers
+├── public/                     # Application assets
+├── scripts/                    # Database maintenance and migration scripts
+├── tests/                      # Vitest regression tests
+├── android/                    # Capacitor Android project
+├── PRD.md                      # Product Requirements Document
+├── README.md                   # Project documentation
+└── package.json                 # Dependencies and scripts
 ```
 
 ---
@@ -75,8 +76,8 @@ waec-mos/
 
 ### Prerequisites
 
-- **Node.js**: v20.x or later
-- **Package Manager**: `pnpm` (v9 or v12 recommended)
+- **Node.js**: v20.9 or later
+- **Package Manager**: `npm` (use the committed `package-lock.json`)
 - **Database**: A Neon PostgreSQL connection string (or local PostgreSQL 16+)
 
 ### 1. Clone & Install Dependencies
@@ -84,7 +85,7 @@ waec-mos/
 ```bash
 git clone https://github.com/kingenious0/waec-mos.git
 cd waec-mos
-pnpm install
+npm ci
 ```
 
 ### 2. Environment Configuration
@@ -95,34 +96,24 @@ Copy the example environment file and populate your credentials:
 cp .env.example .env
 ```
 
-Ensure your `.env` contains:
+Review `.env.example` for the required configuration, using a separate development
+or staging database and non-production secrets. Never copy production
+credentials into a local test environment or commit environment files.
 
-```env
-# Database (Neon Serverless PostgreSQL)
-DATABASE_URL="postgresql://user:password@ep-sample-pooler.us-east-2.aws.neon.tech/waec_mos?sslmode=require"
+### 3. Prepare a development database
 
-# Better Auth Configuration
-BETTER_AUTH_SECRET="your-generated-super-secret-key-at-least-32-chars"
-BETTER_AUTH_URL="http://localhost:3000"
+The repository contains individual database migration and seed scripts in
+`scripts/`; there are no `db:generate`, `db:migrate`, or `db:seed` npm tasks.
+Use the project-specific migration procedure for your environment, after
+reviewing the scripts and checking the target database. Do not run migrations
+against production for a UI-only smoke test.
 
-# Optional: Mapbox / Geo Services (for advanced map rendering)
-NEXT_PUBLIC_MAPBOX_TOKEN=""
-```
-
-### 3. Run Database Migrations
-
-Generate and apply the relational schema to your Neon database:
-
-```bash
-pnpm db:generate
-pnpm db:migrate
-pnpm db:seed
-```
+The unit test suite can be run without a production database.
 
 ### 4. Start Development Server
 
 ```bash
-pnpm dev
+npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser.
@@ -133,11 +124,11 @@ Open [http://localhost:3000](http://localhost:3000) with your browser.
 
 | Role | Target Interface | Core Responsibilities |
 | :--- | :--- | :--- |
-| **Super Administrator** | `/admin/console` | System settings, administrator provisioning, global audit log, cross-regional governance. |
-| **Administrator** | `/admin/operations`| Field officer account creation, national exam operations, incident resolution, staff revocation. |
-| **Regional Coordinator** | `/regional/dashboard`| Regional center monitoring, supervisor assignment, regional operational brief approval. |
-| **Supervisor** | `/supervisor/patrols`| Patrol routing, officer check-in tracking, incident investigation and escalation. |
-| **Field Officer** | `/field/workspace` | GPS center check-in, examination patrol reports, photo evidence upload, emergency SOS. |
+| **Super Administrator** | `/admin` | System settings, administrator provisioning, global audit log, cross-regional governance. |
+| **Administrator** | `/admin`| Field officer account creation, national exam operations, incident resolution, staff revocation. |
+| **Regional Coordinator** | Role-scoped (verify deployment access) | Regional center monitoring, supervisor assignment, regional operational brief approval. |
+| **Supervisor** | Role-scoped (verify deployment access) | Patrol routing, officer check-in tracking, incident investigation and escalation. |
+| **Field Officer** | `/field` | GPS center check-in, examination patrol reports, photo evidence upload, emergency SOS. |
 
 ---
 
@@ -152,12 +143,15 @@ Open [http://localhost:3000](http://localhost:3000) with your browser.
 
 ## 📋 Available Scripts
 
-- `pnpm dev`: Starts the Next.js development server with hot reloading.
-- `pnpm build`: Compiles production bundle with strict TypeScript validation.
-- `pnpm start`: Runs the optimized production server.
-- `pnpm lint`: Lints codebase using Next.js and ESLint rules.
-- `pnpm db:generate`: Generates Drizzle migration files based on schema changes.
-- `pnpm db:migrate`: Applies migrations directly to the Neon database.
+- `npm run dev`: Starts the Next.js development server with hot reloading.
+- `npm run build`: Compiles the production bundle.
+- `npm start`: Runs the optimized production server after a successful build.
+- `npm test`: Runs the Vitest regression suite.
+- `npm run apk:debug` / `npm run apk:release`: Windows Android build scripts; see [the APK guide](docs/PHASE-2-APK.md).
+
+The current legacy `lint` script calls `next lint`, which Next.js 16 removed.
+An ESLint configuration needs to be set up separately; the production build is
+not a lint substitute. Run `npx tsc --noEmit` for a separate TypeScript check.
 
 ---
 

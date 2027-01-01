@@ -359,7 +359,8 @@ export default function FleetMap({
         center: [6.6924, -1.6241],
         zoom: BASE_ZOOM,
         zoomControl: false,
-        attributionControl: false,
+        // Keep the tile providers' existing attribution visible.
+        attributionControl: true,
       })
 
       tileLayerRef.current = createTileLayer(L, mapMode).addTo(map)
@@ -563,10 +564,8 @@ export default function FleetMap({
     })
   }, [centers, mapLoaded, isDesktop])
 
-  // Frame the map sensibly on first load: fit the bounds of the dominant
-  // region (the region most centers belong to — effectively the user's
-  // region), never outlier centers or officers. If centers are spread too far
-  // apart within that region, tighten onto the densest cluster instead.
+  // On the national view, frame all visible centres. For a specific region
+  // retain the existing local-first framing and dense-cluster fallback.
   const getValidCenters = () => centers.filter((c) => !Number.isNaN(c.lat) && !Number.isNaN(c.lng))
 
   const frameDefaultView = async (animate: boolean) => {
@@ -578,6 +577,15 @@ export default function FleetMap({
     const valid = getValidCenters()
     if (valid.length === 0) {
       map.setView([6.6924, -1.6241], BASE_ZOOM, { animate })
+      return
+    }
+
+    if (selectedRegion === 'ALL') {
+      map.fitBounds(L.latLngBounds(valid.map((c) => [c.lat, c.lng])), {
+        padding: [70, 70],
+        maxZoom: 15,
+        animate,
+      })
       return
     }
 
@@ -662,7 +670,7 @@ export default function FleetMap({
   }, [selectedRegion, mapLoaded])
 
   // Track how many centers are inside the current viewport so we can offer a
-  // "Show all" chip when some are parked outside the tight default view.
+  // "Show all" chip when some are outside the current viewport.
   const [viewStats, setViewStats] = useState({ visible: 0, total: 0 })
   useEffect(() => {
     const map = mapInstanceRef.current
@@ -1350,7 +1358,7 @@ export default function FleetMap({
       </div>
 
       {/* Bottom-Center "centers outside view" chip — appears only when some
- centers are parked outside the tight default framing */}
+ centres are outside the current viewport. */}
       {viewStats.total > 0 && viewStats.visible < viewStats.total && (
         <div className="hidden md:block absolute bottom-6 left-1/2 -translate-x-1/2 z-10 pointer-events-auto">
           <button
