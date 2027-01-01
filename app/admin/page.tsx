@@ -60,6 +60,7 @@ import type {
 } from '@/components/admin/FleetMap'
 import { officerArrivalConfirmed } from '@/components/admin/FleetMap'
 import { formatRegionLabel, regionBaseName, regionKey } from '@/lib/region-name'
+import { formatDistrictName, groupDistrictFilterOptions, matchesDistrictFilter } from '@/lib/district-name'
 import { AdminSidebar } from '@/components/admin/sidebar/AdminSidebar'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
 import { ADMIN_TAB_FLAGS } from '@/lib/feature-flags'
@@ -691,25 +692,24 @@ export default function AdminPage() {
     return [...counts.values()].sort((a, b) => a.label.localeCompare(b.label))
   }, [examCenters])
 
-  // Districts offered in the dropdown: the full list normally, narrowed to
-  // the selected region's districts (from its centres) when a region is picked.
+  // Group known spelling variants only for the directory filter. The original
+  // district rows/IDs stay untouched for centre creation, edits and exports.
   const centerDistrictOptions = useMemo(() => {
     if (centerRegionFilter === 'ALL') {
-      return [...districts].sort((a, b) => a.name.localeCompare(b.name))
+      return groupDistrictFilterOptions(districts)
     }
-    const seen = new Map<string, DistrictOption>()
+    const seen = new Map<string, { id: string; name: string; regionId: string }>()
     for (const c of examCenters) {
       if (!c.districtId || regionKey(c.regionName) !== regionKey(centerRegionFilter)) continue
       if (!seen.has(c.districtId)) {
         seen.set(c.districtId, {
           id: c.districtId,
           name: c.districtName || c.districtId,
-          code: '',
-          regionId: '',
+          regionId: regionKey(c.regionName),
         })
       }
     }
-    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+    return groupDistrictFilterOptions([...seen.values()])
   }, [centerRegionFilter, districts, examCenters])
 
   const filteredCenters = useMemo(() => {
@@ -718,7 +718,9 @@ export default function AdminPage() {
       list = list.filter((c) => regionKey(c.regionName) === regionKey(centerRegionFilter))
     }
     if (centerDistrictFilter !== 'ALL') {
-      list = list.filter((c) => c.districtId === centerDistrictFilter)
+      list = list.filter((c) =>
+        matchesDistrictFilter(c.districtId, centerDistrictFilter, centerDistrictOptions),
+      )
     }
     if (centerStatusFilter === 'NEEDS_PIN') {
       list = list.filter(centerNeedsPin)
@@ -730,6 +732,7 @@ export default function AdminPage() {
           c.name.toLowerCase().includes(q) ||
           (c.code || '').toLowerCase().includes(q) ||
           (c.districtName && c.districtName.toLowerCase().includes(q)) ||
+          formatDistrictName(c.districtName).toLowerCase().includes(q) ||
           (c.regionName && c.regionName.toLowerCase().includes(q)),
       )
     }
@@ -739,6 +742,7 @@ export default function AdminPage() {
     examCenters,
     centerRegionFilter,
     centerDistrictFilter,
+    centerDistrictOptions,
     centerStatusFilter,
     centerSearchQuery,
   ])
@@ -2289,6 +2293,7 @@ export default function AdminPage() {
                         value={directorySearch}
                         onChange={(e) => setDirectorySearch(e.target.value)}
                         placeholder="Search by name, phone, staff ID, or assigned centre..."
+                        aria-label="Search officers"
                         className="w-full rounded-xl border border-[#22263C] bg-[#11131F] py-2 pl-9 pr-8 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-hidden focus:border-sky-400 font-sans"
                       />
                       {directorySearch && (

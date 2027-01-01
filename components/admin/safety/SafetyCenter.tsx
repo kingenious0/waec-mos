@@ -340,6 +340,7 @@ export function SafetyCenter({ session, onOpenHistory, onFeedback }: SafetyCente
                     <button
                       type="button"
                       role="switch"
+                      aria-label={check.title}
                       aria-checked={check.state}
                       disabled={savingKey === check.key}
                       onClick={check.onToggle}

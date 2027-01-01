@@ -134,7 +134,7 @@ export function SystemSettingsTab({
       <div className="max-w-4xl mx-auto space-y-8 pb-16">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-white">System settings</h1>
+            <h2 className="text-2xl font-semibold tracking-tight text-white">System settings</h2>
             <p className="text-sm text-zinc-400">
               Alert rules, map behaviour, and security for the {session?.region || 'Ashanti'}{' '}
               regional hub.
@@ -173,6 +173,7 @@ export function SystemSettingsTab({
               </div>
               <div className="relative shrink-0">
                 <select
+                  aria-label="Low battery threshold"
                   value={settings.lowBatteryThreshold}
                   onChange={(e) => handleChange('lowBatteryThreshold', e.target.value)}
                   className="appearance-none bg-[#141824] hover:bg-[#1A1F30] border border-border text-xs text-white font-medium rounded-xl px-3.5 py-2 pr-8 focus:outline-hidden focus:border-brand cursor-pointer transition"
@@ -196,6 +197,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="Outside check-in area"
                 aria-checked={settings.outsideGeofenceAlert}
                 onClick={() => handleToggle('outsideGeofenceAlert')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -217,6 +219,7 @@ export function SystemSettingsTab({
               </div>
               <div className="relative shrink-0">
                 <select
+                  aria-label="Officer offline timeout"
                   value={settings.officerOfflineTimeout}
                   onChange={(e) => handleChange('officerOfflineTimeout', e.target.value)}
                   className="appearance-none bg-[#141824] hover:bg-[#1A1F30] border border-border text-xs text-white font-medium rounded-xl px-3.5 py-2 pr-8 focus:outline-hidden focus:border-brand cursor-pointer transition"
@@ -247,6 +250,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="In-app notifications"
                 aria-checked={settings.inAppNotifications}
                 onClick={() => handleToggle('inAppNotifications')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -271,6 +275,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="SOS alarm sound"
                 aria-checked={settings.sosAlarmSound}
                 onClick={() => handleToggle('sosAlarmSound')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -295,6 +300,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="SMS to regional controller"
                 aria-checked={settings.smsToController}
                 onClick={() => handleToggle('smsToController')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -319,6 +325,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="Daily email summary"
                 aria-checked={settings.dailyEmailSummary}
                 onClick={() => handleToggle('dailyEmailSummary')}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -351,6 +358,7 @@ export function SystemSettingsTab({
               </div>
               <div className="relative shrink-0">
                 <select
+                  aria-label="Check-in radius"
                   value={settings.geofenceRadius}
                   onChange={(e) => handleChange('geofenceRadius', e.target.value)}
                   className="appearance-none bg-[#141824] hover:bg-[#1A1F30] border border-border text-xs text-white font-medium rounded-xl px-3.5 py-2 pr-8 focus:outline-hidden focus:border-brand cursor-pointer transition"
@@ -374,6 +382,7 @@ export function SystemSettingsTab({
               </div>
               <div className="relative shrink-0">
                 <select
+                  aria-label="Location refresh interval"
                   value={settings.locationRefreshInterval}
                   onChange={(e) => handleChange('locationRefreshInterval', e.target.value)}
                   className="appearance-none bg-[#141824] hover:bg-[#1A1F30] border border-border text-xs text-white font-medium rounded-xl px-3.5 py-2 pr-8 focus:outline-hidden focus:border-brand cursor-pointer transition"
@@ -401,6 +410,7 @@ export function SystemSettingsTab({
               </div>
               <div className="relative shrink-0">
                 <select
+                  aria-label="Session timeout"
                   value={settings.sessionTimeout}
                   onChange={(e) => handleChange('sessionTimeout', e.target.value)}
                   className="appearance-none bg-[#141824] hover:bg-[#1A1F30] border border-border text-xs text-white font-medium rounded-xl px-3.5 py-2 pr-8 focus:outline-hidden focus:border-brand cursor-pointer transition"
@@ -433,6 +443,7 @@ export function SystemSettingsTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="Extra check for admins"
                 aria-checked={session?.role === 'SUPER_ADMIN' ? true : settings.adminSmsCheck}
                 disabled={session?.role === 'SUPER_ADMIN'}
                 onClick={() => handleToggle('adminSmsCheck')}
