@@ -24,7 +24,8 @@ export default function ChoosePinPage() {
         return
       }
       if (!s.mustChangePassword) {
-        router.replace(s.role === 'FIELD_OFFICER' ? '/field' : '/admin')
+        if (s.role === 'FIELD_OFFICER') window.location.replace('/field')
+        else router.replace('/admin')
         return
       }
       setReady(true)
@@ -57,7 +58,8 @@ export default function ChoosePinPage() {
         setLoading(false)
         return
       }
-      router.replace(data.home || '/login')
+      if (data.home === '/field') window.location.replace('/field')
+      else router.replace(data.home || '/login')
     } catch {
       setErrorMsg('Could not reach the portal. Check your connection and try again.')
       setLoading(false)

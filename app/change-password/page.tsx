@@ -21,7 +21,7 @@ export default function ChangePasswordPage() {
       if (!s) {
         router.push('/login')
       } else if (s.role !== 'ADMIN') {
-        router.replace('/field')
+        window.location.replace('/field')
       } else {
         setSession(s)
       }
@@ -60,7 +60,8 @@ export default function ChangePasswordPage() {
         return
       }
 
-      router.push(session?.role === 'ADMIN' ? '/admin' : '/field')
+      if (session?.role === 'ADMIN') router.push('/admin')
+      else window.location.replace('/field')
     } catch {
       setErrorMsg('Failed to reach authentication server.')
       setLoading(false)

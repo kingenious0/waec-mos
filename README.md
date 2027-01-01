@@ -120,6 +120,37 @@ Open [http://localhost:3000](http://localhost:3000) with your browser.
 
 ---
 
+## Field officer check-in and emergency delivery
+
+Officers record the school agreed with their leader or assigned by Regional Command.
+At the centre, the officer confirms the check-in with GPS coordinates and a live
+school photo captured in the app. The server records the geofence result, arrival
+time and matched examination paper. A normal check-in requires today's agreed
+school, a location inside that school's perimeter, a GPS accuracy report no
+worse than 100 m, and a live photo. Only the current matching arrival is
+confirmed; a valid visit before automatic detection creates its own arrival.
+Outside-boundary, different/unassigned school, weak or unavailable GPS, and
+unavailable centre locations can be submitted explicitly for command review.
+These retain the visit and photo in History & Audit (with a review-only filter)
+without confirming attendance automatically. The existing manual attendance
+workflow remains available to authorized group leaders and command.
+The normal check-in button remains location-gated; the separate review option
+allows exceptions. A change of school requires a fresh photo.
+The normal check-in camera does not offer
+gallery uploads. The document grants same-origin camera access only on `/field`;
+field navigation loads that document explicitly. Microphone access remains blocked. This is additional evidence, not an independent guarantee of
+camera or GPS authenticity.
+
+SOS has separate sending, recorded, queued and unconfirmed delivery states. An
+offline alert is only described as saved after local persistence succeeds; a recorded
+alert requires a server incident receipt. Neither is proof a controller has read the
+alert or emergency services have responded. Direct emergency calling remains
+available (Ghana police 191; see [official emergency numbers](https://mint.gov.gh/emergency)).
+Rejected offline check-in updates are not counted as delivered. Older unowned
+queued arrivals require reconciliation instead of being sent under another account.
+Real-device GPS, camera, offline reconnect, SOS delivery and stand-down must be
+validated on a staging system with simulated responders before launch.
+
 ## 👥 Role Hierarchy & Access Control
 
 | Role | Target Interface | Core Responsibilities |

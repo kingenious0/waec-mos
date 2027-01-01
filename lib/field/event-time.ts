@@ -24,3 +24,10 @@ export function resolveEventMs(serverTime: TimeValue, phoneTime?: TimeValue): nu
 export function shouldRetryArrivalDelivery(status: number): boolean {
   return status === 401 || status === 408 || status === 429 || status >= 500
 }
+
+/** Only a 2xx arrival receipt can count as delivered. Permanent rejections
+ * are removed from the retry queue, but never counted as successful. */
+export function classifyArrivalDelivery(status: number): 'delivered' | 'retry' | 'rejected' {
+  if (status >= 200 && status < 300) return 'delivered'
+  return shouldRetryArrivalDelivery(status) ? 'retry' : 'rejected'
+}

@@ -22,7 +22,7 @@ export default function RootPage() {
             router.replace('/admin')
           }
         } else {
-          router.replace('/field')
+          window.location.replace('/field')
         }
       } else {
         router.replace('/login')

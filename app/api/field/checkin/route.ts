@@ -37,6 +37,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'You can only check in for yourself.' }, { status: 403 })
     }
 
+    if (action === 'CHECK_IN' && roleKind(caller.role) === 'officer') {
+      return NextResponse.json({ error: 'Use the photo check-in to confirm your arrival.' }, { status: 422 })
+    }
+
     if (!officerId || !['CHECK_IN', 'CHECK_OUT'].includes(action)) {
       return NextResponse.json({ error: 'officerId and valid action (CHECK_IN | CHECK_OUT) required' }, { status: 400 })
     }
@@ -208,19 +212,20 @@ export async function POST(request: Request) {
         // today's auto-detected arrival so HQ never shows "unconfirmed" after
         // the officer has signed in at the centre.
         const todayStart = new Date(`${todayStr}T00:00:00.000Z`)
-        const todayArrivals = await db
+        const todayArrivals = venueCenterId ? await db
           .select({ id: schema.arrivalEvents.id })
           .from(schema.arrivalEvents)
           .where(
             and(
               eq(schema.arrivalEvents.officerId, officerId),
+              eq(schema.arrivalEvents.centerId, venueCenterId),
               eq(schema.arrivalEvents.kind, 'ARRIVAL'),
               gte(schema.arrivalEvents.serverTime, todayStart),
               sql`${schema.arrivalEvents.confirmedAt} IS NULL`
             )
           )
           .orderBy(desc(schema.arrivalEvents.serverTime))
-          .limit(1)
+          .limit(1) : []
         if (todayArrivals[0]) {
           await db
             .update(schema.arrivalEvents)

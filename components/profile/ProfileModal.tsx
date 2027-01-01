@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useId } from 'react'
 import { createPortal } from 'react-dom'
 import { SessionData } from '@/lib/auth/session'
+import { useDialogFocus } from '@/hooks/use-dialog-focus'
 import { X, Pencil, Eye, EyeOff, CheckCircle2, Star, LogOut, Building2 } from 'lucide-react'
 
 interface ProfileModalProps {
@@ -42,6 +43,9 @@ export function ProfileModal({
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const id = useId()
+  const dialogRef = useDialogFocus(isOpen && mounted && Boolean(session), () => { if (!isSaving) onClose() })
+  const [honorific, setHonorific] = useState('')
 
   useEffect(() => {
     setMounted(true)
@@ -50,13 +54,16 @@ export function ProfileModal({
   // Initialize form state when session changes or modal opens
   useEffect(() => {
     if (session) {
-      const parts = (session.name || '').trim().split(' ')
+      const parts = (session.name || '').trim().split(/\s+/)
+      const title = /^(Mr|Mrs|Ms|Miss|Dr|Prof|Rev)\.?$/i.test(parts[0] || '') ? parts.shift() || '' : ''
+      setHonorific(title)
       setFirstName(parts[0] || '')
       setLastName(parts.slice(1).join(' ') || '')
       setEmail(session.email || '')
       setPhone(session.phone || '')
       setStaffId(session.staffId || '')
-      setPin(session.pin || '')
+      setPin('')
+      setShowPin(false)
       setPhoto(session.photo || '')
       setBio(session.bio || '')
       setIsSaved(false)
@@ -98,7 +105,7 @@ export function ProfileModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    const fullName = `${firstName} ${lastName}`.trim()
+    const fullName = [honorific, firstName.trim(), lastName.trim()].filter(Boolean).join(' ')
     setIsSaving(true)
     setSaveError('')
 
@@ -106,7 +113,7 @@ export function ProfileModal({
       name: fullName,
       email,
       phone,
-      ...(session.role === 'FIELD_OFFICER' ? { pin } : {}),
+      ...(session.role === 'FIELD_OFFICER' && pin ? { pin } : {}),
       photo,
       bio,
     }
@@ -140,26 +147,32 @@ export function ProfileModal({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-[#22263C] bg-[#0E111D] text-slate-100 shadow-xl select-none"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-heading`}
+        tabIndex={-1}
+        className="relative w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border border-[#22263C] bg-[#0E111D] text-slate-100 shadow-xl select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Title Bar matching screenshot */}
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
-          <h2 className="text-xl font-medium tracking-tight text-white font-sans">
+          <h2 id={`${id}-heading`} className="text-xl font-medium tracking-tight text-white font-sans">
             {session.role === 'FIELD_OFFICER' ? 'Officer Profile' : 'My Profile'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 items-center justify-center rounded-full bg-[#181D2E] text-slate-400 hover:text-white hover:bg-[#222942] transition-colors cursor-pointer"
+            aria-label="Close profile"
+            data-initial-focus
+            className="flex size-11 items-center justify-center rounded-full bg-[#181D2E] text-slate-400 hover:text-white hover:bg-[#222942] transition-colors cursor-pointer"
           >
             <X className="size-4" />
           </button>
         </div>
 
         {/* Scrollable Form Container */}
-        <form onSubmit={handleSave} className="max-h-[82vh] overflow-y-auto px-6 pb-6 space-y-5">
+        <form onSubmit={handleSave} className="px-4 sm:px-6 pb-6 space-y-4">
           {/* Main Card Surface with Decorative Banner + Overlapping Avatar */}
           <div className="rounded-2xl border border-[#22263C] bg-[#121626] overflow-hidden">
             {/* Quiet solid header */}
@@ -235,11 +248,11 @@ export function ProfileModal({
               {/* Row 1: First Name & Last Name */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label htmlFor={`${id}-field-0`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                     First Name
                   </label>
                   <input
-                    type="text"
+                    id={`${id}-field-0`} autoComplete="given-name" type="text"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="First Name"
@@ -247,11 +260,11 @@ export function ProfileModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label htmlFor={`${id}-field-1`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Last Name
                   </label>
                   <input
-                    type="text"
+                    id={`${id}-field-1`} autoComplete="family-name" type="text"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Last Name"
@@ -263,22 +276,22 @@ export function ProfileModal({
               {/* Row 2: Staff ID & Email Address */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label htmlFor={`${id}-field-2`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Staff ID
                   </label>
                   <input
-                    type="text"
+                    id={`${id}-field-2`} type="text"
                     value={staffId}
                     readOnly
                     className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17]/60 px-3.5 py-2.5 text-xs text-slate-400 cursor-not-allowed font-sans"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label htmlFor={`${id}-field-3`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Email Address
                   </label>
                   <input
-                    type="email"
+                    id={`${id}-field-3`} autoComplete="email" type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@waec.org"
@@ -290,11 +303,11 @@ export function ProfileModal({
               {/* Row 3: Phone Number & Login PIN (Assigned Center Removed) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label htmlFor={`${id}-field-4`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Phone Number
                   </label>
                   <input
-                    type="tel"
+                    id={`${id}-field-4`} autoComplete="tel" type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+233 24 000 0000"
@@ -306,8 +319,8 @@ export function ProfileModal({
                 {session.role === 'FIELD_OFFICER' ? (
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-semibold text-slate-300">
-                        Login PIN
+                      <label htmlFor={`${id}-field-5`} className="block text-xs font-semibold text-slate-300">
+                        New login PIN (optional)
                       </label>
                       <button
                         type="button"
@@ -326,7 +339,8 @@ export function ProfileModal({
                     </div>
                     <div className="relative">
                       <input
-                        type={showPin ? 'text' : 'password'}
+                        id={`${id}-field-5`} autoComplete="new-password" type={showPin ? 'text' : 'password'}
+                        inputMode="numeric"
                         maxLength={4}
                         value={pin}
                         onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
@@ -350,11 +364,11 @@ export function ProfileModal({
                   </div>
                 ) : (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    <label htmlFor={`${id}-field-6`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                       Command Region
                     </label>
                     <input
-                      type="text"
+                      id={`${id}-field-6`} type="text"
                       value={session.region || 'Ashanti Region'}
                       readOnly
                       className="w-full rounded-xl border border-[#22263C] bg-[#0A0D17]/60 px-3.5 py-2.5 text-xs text-slate-300 cursor-not-allowed font-sans"
@@ -399,18 +413,18 @@ export function ProfileModal({
                     )}
                   </div>
                   <p className="text-xs text-slate-500">
-                    Command sets your school — it appears here as soon as HQ assigns it.
+                    Your selected or assigned school appears here. Confirm your school in My Group after your leader’s instructions.
                   </p>
                 </div>
               )}
 
               {/* Row 5: Notes / Bio (0/200 characters) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label htmlFor={`${id}-field-7`} className="block text-xs font-semibold text-slate-300 mb-1.5">
                   About / Notes
                 </label>
                 <textarea
-                  rows={3}
+                  id={`${id}-field-7`} rows={3}
                   maxLength={200}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}

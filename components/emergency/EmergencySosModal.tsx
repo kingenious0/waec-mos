@@ -18,18 +18,21 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { SOS_HOLD_MS, sosCountdownLabel, sosHoldProgress } from '@/lib/field/sos'
+import { sosCountdownLabel, sosHoldProgress, sosResultLabel, type SosDeliveryStatus } from '@/lib/field/sos'
+import { useDialogFocus } from '@/hooks/use-dialog-focus'
 
 interface EmergencySosModalProps {
   isOpen: boolean
   onClose: () => void
   initialTriggered?: boolean
+  deliveryStatus?: SosDeliveryStatus | null
+  sending?: boolean
   officerName?: string
   venueName?: string
   centerCode?: string
   coords?: { lat: string; lng: string; acc: string }
   batteryLevel?: string
-  onDispatchSos?: (notes?: string) => Promise<void>
+  onDispatchSos?: (notes?: string) => Promise<SosDeliveryStatus>
   onStandDown?: (pin: string) => Promise<{ ok: boolean; error?: string }>
 }
 
@@ -91,6 +94,8 @@ export function EmergencySosModal({
   isOpen,
   onClose,
   initialTriggered = false,
+  deliveryStatus = null,
+  sending = false,
   officerName = 'Field Officer',
   venueName = 'Assigned centre',
   centerCode = '',
@@ -100,9 +105,11 @@ export function EmergencySosModal({
   onStandDown,
 }: EmergencySosModalProps) {
   const [isTriggered, setIsTriggered] = useState(initialTriggered)
-  const [sentAt, setSentAt] = useState<string | null>(
-    initialTriggered ? formatGmtTime(new Date()) : null,
-  )
+  const [delivery, setDelivery] = useState<SosDeliveryStatus | null>(deliveryStatus)
+  const [isSending, setIsSending] = useState(false)
+  const awaitingReceipt = sending || isSending
+  const dialogRef = useDialogFocus(isOpen, () => { if (!isTriggered && !awaitingReceipt) onClose() })
+  const [sentAt, setSentAt] = useState<string | null>(null)
   const [progress, setProgress] = useState(initialTriggered ? 1 : 0)
   const [isHolding, setIsHolding] = useState(false)
   const [notes, setNotes] = useState('')
@@ -116,31 +123,26 @@ export function EmergencySosModal({
   useEffect(() => {
     if (!isOpen) return
     setIsTriggered(initialTriggered)
+    setDelivery(initialTriggered ? 'sent' : deliveryStatus)
     setProgress(initialTriggered ? 1 : 0)
     setIsHolding(false)
     setShowStandDown(false)
     setStandDownPin('')
     setPinError('')
-    if (initialTriggered) {
-      setSentAt(formatGmtTime(new Date()))
-      playAttentionTone()
-    }
-  }, [isOpen, initialTriggered])
+    if (!initialTriggered) setSentAt(null)
+  }, [isOpen, initialTriggered, deliveryStatus])
 
   useEffect(() => {
-    return () => {
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
-    }
+    if (isOpen) return
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
+    frameRef.current = null
+    startRef.current = null
+    setIsHolding(false)
+  }, [isOpen])
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
   }, [])
-
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isTriggered) onClose()
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [isOpen, isTriggered, onClose])
 
   const step = useCallback(
     (now: number) => {
@@ -152,17 +154,19 @@ export function EmergencySosModal({
         frameRef.current = null
         startRef.current = null
         setIsHolding(false)
-        setIsTriggered(true)
-        setSentAt(formatGmtTime(new Date()))
-        playAttentionTone()
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate([140, 70, 240])
-          } catch {
-            // optional
-          }
-        }
-        void onDispatchSos?.(notes)
+        setIsSending(true)
+        void (async () => {
+          let result: SosDeliveryStatus = 'failed'
+          try { result = await onDispatchSos?.(notes) ?? 'failed' } catch { /* ambiguous delivery */ }
+          setDelivery(result)
+          setIsSending(false)
+          setIsTriggered(result === 'sent')
+          if (result === 'sent') {
+            setSentAt(formatGmtTime(new Date()))
+            playAttentionTone()
+            try { navigator.vibrate?.([140, 70, 240]) } catch { /* optional */ }
+          } else setProgress(0)
+        })()
         return
       }
       frameRef.current = requestAnimationFrame(step)
@@ -171,7 +175,7 @@ export function EmergencySosModal({
   )
 
   const startHold = () => {
-    if (isTriggered || isHolding) return
+    if (isTriggered || isHolding || awaitingReceipt || delivery === 'queued' || startRef.current !== null) return
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
     startRef.current = performance.now()
     setIsHolding(true)
@@ -179,7 +183,7 @@ export function EmergencySosModal({
   }
 
   const cancelHold = () => {
-    if (isTriggered || !isHolding) return
+    if (isTriggered || startRef.current === null) return
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
     frameRef.current = null
     startRef.current = null
@@ -196,18 +200,21 @@ export function EmergencySosModal({
     setIsSubmittingStandDown(true)
     setPinError('')
     try {
-      const result = (await onStandDown?.(pin)) ?? { ok: true }
+      const result = (await onStandDown?.(pin)) ?? { ok: false, error: 'Stand-down unavailable. Contact Regional Command.' }
       if (!result.ok) {
         setPinError(result.error || 'That PIN did not work. The alert is still active.')
         return
       }
       setIsTriggered(false)
+      setDelivery(null)
       setSentAt(null)
       setProgress(0)
       setShowStandDown(false)
       setStandDownPin('')
       setNotes('')
       onClose()
+    } catch {
+      setPinError('Could not confirm stand-down. The alert may still be active.')
     } finally {
       setIsSubmittingStandDown(false)
     }
@@ -218,10 +225,13 @@ export function EmergencySosModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#06070C]/95 p-0 sm:items-center sm:p-4">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
+        data-initial-focus
         role="dialog"
         aria-modal="true"
-        aria-label={isTriggered ? 'Emergency alert sent' : 'Emergency assistance'}
-        className={`w-full max-w-lg rounded-t-3xl border p-5 shadow-2xl sm:rounded-2xl ${
+        aria-label={isTriggered ? 'Emergency alert recorded' : 'Emergency assistance'}
+        className={`w-full max-w-lg max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-t-3xl border p-5 shadow-2xl sm:rounded-2xl ${
           isTriggered
             ? 'border-red-500/45 bg-[#140708] shadow-red-950/70'
             : 'border-[#252C44] bg-[#0E1220] shadow-black/80'
@@ -235,21 +245,20 @@ export function EmergencySosModal({
                   <span className="absolute inline-flex size-full rounded-full bg-red-400 opacity-75 motion-reduce:animate-none" />
                   <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
                 </span>
-                <span className="text-xs font-semibold text-red-200">Emergency sent</span>
+                <span className="text-xs font-semibold text-red-200">SOS recorded</span>
               </div>
               <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-zinc-300">
-                {sentAt ?? '--:--'} GMT
+                {sentAt ? `${sentAt} GMT` : 'Active alert'}
               </span>
             </div>
 
             <div className="space-y-4 py-5">
               <div>
                 <h2 className="text-2xl font-semibold leading-tight text-white sm:text-3xl">
-                  Help is on the way.
+                  SOS recorded.
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-                  Regional Command and the police have your location. Stay where you are if you can,
-                  and keep your phone with you.
+                  The server has recorded your emergency alert for Regional Command. This is not confirmation that anyone has read it, that police were notified, or that help is on the way. If you can, call for help directly.
                 </p>
               </div>
 
@@ -343,6 +352,13 @@ export function EmergencySosModal({
               </button>
             </div>
           </>
+        ) : delivery === 'queued' ? (
+          <div className="space-y-4 py-3" role="status" aria-live="polite">
+            <h2 className="text-2xl font-semibold text-white">SOS not delivered yet</h2>
+            <p className="text-sm text-amber-200">{sosResultLabel('queued')} Keep the app open or reopen it when connected so it can retry.</p>
+            <a href="tel:191" className="flex min-h-[60px] items-center justify-center gap-2 rounded-xl bg-white font-semibold text-[#0B1220]"><PhoneCall className="size-5"/> Call police — 191</a>
+            <button type="button" onClick={onClose} className="min-h-12 w-full rounded-xl border border-white/15 text-sm text-slate-200">Back — alert remains queued</button>
+          </div>
         ) : (
           <>
             <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
@@ -362,13 +378,15 @@ export function EmergencySosModal({
 
             <div className="flex flex-col items-center gap-5 py-6 text-center">
               <div>
-                <h2 className="text-xl font-semibold text-white sm:text-2xl">Need urgent help?</h2>
+                <h2 className="text-xl font-semibold text-white sm:text-2xl">{awaitingReceipt ? 'Sending emergency alert…' : delivery === 'failed' ? 'SOS delivery not confirmed' : 'Need urgent help?'}</h2>
+                {delivery === 'failed' && <p role="alert" className="mt-2 text-sm text-amber-200">{sosResultLabel('failed')}</p>}
                 <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-zinc-300">
-                  Hold the button to send your location to Regional Command. Use this only in an
+                  Hold the button to send an alert to Regional Command. GPS is included when available. Use this only in an
                   emergency.
                 </p>
               </div>
 
+              <a href="tel:191" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white font-semibold text-[#0B1220]"><PhoneCall className="size-5"/> Call police — 191</a>
               <label className="w-full text-left">
                 <span className="mb-1 block text-xs font-semibold text-zinc-400">
                   What happened? (optional)
@@ -419,6 +437,9 @@ export function EmergencySosModal({
                   onPointerUp={cancelHold}
                   onPointerCancel={cancelHold}
                   onPointerLeave={cancelHold}
+                  onBlur={cancelHold}
+                  aria-busy={awaitingReceipt}
+                  disabled={awaitingReceipt}
                   onContextMenu={(event) => event.preventDefault()}
                   onKeyDown={(event) => {
                     if ((event.code === 'Space' || event.code === 'Enter') && !event.repeat) {
@@ -449,7 +470,7 @@ export function EmergencySosModal({
 
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-zinc-100" aria-live="polite">
-                  {isHolding ? sosCountdownLabel(progress) : 'Press and hold to send the alert'}
+                  {awaitingReceipt ? 'Sending — awaiting receipt…' : isHolding ? sosCountdownLabel(progress) : 'Press and hold to send the alert'}
                 </p>
                 <p className="text-xs text-zinc-400">Release early to cancel — nothing is sent.</p>
               </div>
@@ -459,7 +480,7 @@ export function EmergencySosModal({
                 onClick={onClose}
                 className="min-h-[48px] w-full rounded-xl border border-white/10 bg-white/5 text-sm font-semibold text-zinc-300 transition hover:bg-white/10 cursor-pointer"
               >
-                Not an emergency — close
+                Close emergency screen
               </button>
             </div>
           </>

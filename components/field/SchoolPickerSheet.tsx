@@ -3,12 +3,16 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Check, Loader2, Search, X } from 'lucide-react'
 import { formatRegionLabel, regionKey } from '@/lib/region-name'
+import { useDialogFocus } from '@/hooks/use-dialog-focus'
 
 export interface PickerCenter {
   id: string
   name: string
   code?: string | null
   region?: string | null
+  lat?: number | null
+  lng?: number | null
+  radius?: number | null
 }
 
 interface SchoolPickerSheetProps {
@@ -19,6 +23,8 @@ interface SchoolPickerSheetProps {
   /** Region the picker defaults to (the group's deployed region). */
   defaultRegion?: string | null
   busy?: boolean
+  /** A roster selection writes immediately; require deliberate confirmation. */
+  requireConfirmation?: boolean
   onClose: () => void
   onPick: (centerId: string) => void
 }
@@ -26,7 +32,7 @@ interface SchoolPickerSheetProps {
 /**
  * Searchable school picker as a mobile bottom sheet (group-leader control).
  * Defaults to the group's region; "Show all regions" widens the list.
- * Selecting a school fires onPick immediately — the parent saves and closes.
+ * Roster selection requires confirmation before saving; check-in selection is local until submit.
  */
 export function SchoolPickerSheet({
   open,
@@ -35,27 +41,23 @@ export function SchoolPickerSheet({
   centers,
   defaultRegion,
   busy = false,
+  requireConfirmation = false,
   onClose,
   onPick,
 }: SchoolPickerSheetProps) {
   const [query, setQuery] = useState('')
   const [showAllRegions, setShowAllRegions] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const dialogRef = useDialogFocus(open, () => { if (!busy) onClose() })
+  const selected = centers.find((c) => c.id === selectedId)
 
   useEffect(() => {
     if (open) {
       setQuery('')
       setShowAllRegions(false)
+      setSelectedId(null)
     }
   }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -78,6 +80,8 @@ export function SchoolPickerSheet({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -86,6 +90,7 @@ export function SchoolPickerSheet({
       <button
         type="button"
         aria-label="Close school picker"
+        tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 bg-black/70 cursor-default animate-in fade-in"
       />
@@ -114,7 +119,7 @@ export function SchoolPickerSheet({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by school name or centre code"
               aria-label="Search schools"
-              autoFocus
+              data-initial-focus
               className="h-11 w-full rounded-xl border border-[#2A3048] bg-[#0A0D17] pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400"
             />
           </div>
@@ -161,7 +166,8 @@ export function SchoolPickerSheet({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => onPick(c.id)}
+                  onClick={() => requireConfirmation ? setSelectedId(c.id) : onPick(c.id)}
+                  aria-pressed={requireConfirmation ? selectedId === c.id : undefined}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-white/5 disabled:opacity-50 cursor-pointer"
                 >
                   <span className="min-w-0 flex-1">
@@ -180,13 +186,19 @@ export function SchoolPickerSheet({
                   {busy ? (
                     <Loader2 className="size-4 shrink-0 animate-spin text-slate-400" />
                   ) : (
-                    <Check className="size-4 shrink-0 text-slate-600" aria-hidden="true" />
+                    <Check className={`size-4 shrink-0 ${selectedId === c.id ? 'text-emerald-400' : 'text-slate-600'}`} aria-hidden="true" />
                   )}
                 </button>
               </li>
             ))
           )}
         </ul>
+        {requireConfirmation && (
+          <div className="space-y-2 border-t border-[#1E2438] px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+            <p className="text-xs text-slate-300" role="status">{selected ? `Selected: ${selected.name}` : 'Choose a school, then confirm to save your assignment.'}</p>
+            <button type="button" disabled={!selected || busy} onClick={() => selected && onPick(selected.id)} className="min-h-12 w-full rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'Saving…' : 'Confirm school selection'}</button>
+          </div>
+        )}
       </div>
     </div>
   )

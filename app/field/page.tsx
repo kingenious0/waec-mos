@@ -18,6 +18,8 @@ import { ReportButton } from '@/components/field/ReportButton'
 import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
 import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
+import type { PickerCenter } from '@/components/field/SchoolPickerSheet'
+import { visitVerificationLabel } from '@/lib/field/visit-verification'
 import { VisitCheckInSheet } from '@/components/field/VisitCheckInSheet'
 import { MyHistory } from '@/components/field/MyHistory'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
@@ -26,7 +28,9 @@ import { todayGmt } from '@/lib/field/group-assignment'
 import { announceDataChanged, subscribeToDataChanges } from '@/lib/client/data-events'
 import { UNCONFIRMED_GRACE_MS } from '@/lib/field/exceptions'
 import { impliedSpeedKmh } from '@/lib/field/geo'
-import { resolveEventMs, shouldRetryArrivalDelivery } from '@/lib/field/event-time'
+import { resolveEventMs, classifyArrivalDelivery, shouldRetryArrivalDelivery } from '@/lib/field/event-time'
+import { deliverSos, hasSosReceipt, sosResultLabel, type SosDeliveryStatus } from '@/lib/field/sos'
+import { appendDeliveryQueue, readDeliveryQueue, flushDeliveryQueue } from '@/lib/field/delivery-queue'
 import {
   detectionMode,
   ensureNativeLocationReady,
@@ -67,6 +71,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 interface FieldVenue {
+  id?: string
   name: string
   code: string
   zone: string
@@ -114,6 +119,19 @@ interface PhotoRequestState {
 const QUEUED_SOS_KEY = 'waec_mos_queued_sos'
 const QUEUED_ARRIVALS_KEY = 'waec_mos_queued_arrivals'
 
+// Await the server receipt, but never keep an emergency control hanging forever.
+// A timeout means delivery is unknown, not that the server definitely failed.
+async function postSosAlert(payload: Record<string, unknown>) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20_000)
+  try {
+    return await fetch('/api/incidents', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include', body: JSON.stringify(payload), signal: controller.signal,
+    })
+  } finally { clearTimeout(timer) }
+}
+
 export default function FieldPage() {
   const { isEnabled: flagEnabled } = useFeatureFlags()
   // V1 lock: malpractice/daily reporting unlocks only when its flags go live.
@@ -128,6 +146,7 @@ export default function FieldPage() {
     lng: number
     accuracy: number
     speedKmh: number
+    fixAt: number
   } | null>(null)
   const [gpsStatus, setGpsStatus] = useState<'searching' | 'active' | 'denied' | 'off'>('searching')
   const [activeDetection, setActiveDetection] = useState<DetectionMode>(() => detectionMode())
@@ -152,7 +171,7 @@ export default function FieldPage() {
   const [isSosActive, setIsSosActive] = useState<boolean>(false)
   const [refreshIntervalMs, setRefreshIntervalMs] = useState<number>(10000)
   const [centerOptions, setCenterOptions] = useState<
-    { id: string; name: string; code?: string | null; region?: string | null }[]
+    PickerCenter[]
   >([])
   const [teamMembers, setTeamMembers] = useState<TeamMemberPlan[] | null>(null)
   const [teamBusy, setTeamBusy] = useState<boolean>(false)
@@ -168,6 +187,11 @@ export default function FieldPage() {
   // UI States
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false)
   const [sosModalOpen, setSosModalOpen] = useState<boolean>(false)
+  const [sosDelivery, setSosDelivery] = useState<SosDeliveryStatus | null>(null)
+  const [sosSending, setSosSending] = useState(false)
+  const sosInFlightRef = useRef<Promise<SosDeliveryStatus> | null>(null)
+  const arrivalFlushRef = useRef(false)
+  const sosFlushRef = useRef(false)
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false)
   const [isOffline, setIsOffline] = useState<boolean>(false)
   const [queuedSosCount, setQueuedSosCount] = useState<number>(0)
@@ -202,7 +226,7 @@ export default function FieldPage() {
   useEffect(() => {
     getClientSession().then((s) => {
       if (!s) {
-        router.push('/login')
+        window.location.replace('/login')
         return
       }
       // Developer mirror: the system owner previews the officer UI inside
@@ -212,11 +236,11 @@ export default function FieldPage() {
         new URLSearchParams(window.location.search).get('sys_mirror') === '1' &&
         Boolean((s as SessionData).isSystemOwner)
       if (s.role === 'ADMIN' && !isOwnerMirror) {
-        router.push('/admin')
+        window.location.replace('/admin')
         return
       }
       if ((s as any).mustChangePassword) {
-        router.replace('/choose-pin')
+        window.location.replace('/choose-pin')
         return
       }
       setSession(s)
@@ -239,10 +263,10 @@ export default function FieldPage() {
 
   // Real GPS watcher. Web = foreground only. APK = native foreground service
   // that keeps streaming fixes while the officer walks between exam halls.
-  const applyFix = useCallback((lat: number, lng: number, accuracy: number, speedKmh: number) => {
+  const applyFix = useCallback((lat: number, lng: number, accuracy: number, speedKmh: number, fixAt: number) => {
     setDeviceGpsActive(true)
     setGpsStatus('active')
-    setLiveCoords({ lat, lng, accuracy, speedKmh })
+    setLiveCoords({ lat, lng, accuracy, speedKmh, fixAt })
   }, [])
 
   const startGpsWatch = useCallback(() => {
@@ -272,7 +296,7 @@ export default function FieldPage() {
               lng: last.longitude,
               atMs: last.timestamp,
             }
-            applyFix(last.latitude, last.longitude, last.accuracy, 0)
+            applyFix(last.latitude, last.longitude, last.accuracy, 0, last.timestamp)
           }
           if (cancelled) return
 
@@ -292,7 +316,7 @@ export default function FieldPage() {
               lng: fix.longitude,
               atMs: fix.timestamp,
             }
-            applyFix(fix.latitude, fix.longitude, fix.accuracy, speedKmh)
+            applyFix(fix.latitude, fix.longitude, fix.accuracy, speedKmh, fix.timestamp)
           })
           if (cancelled) {
             void listener?.remove()
@@ -342,6 +366,7 @@ export default function FieldPage() {
           pos.coords.longitude,
           Math.round(pos.coords.accuracy),
           speedKmh,
+          pos.timestamp,
         )
       },
       (err) => {
@@ -384,6 +409,7 @@ export default function FieldPage() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy),
+          fixAt: pos.timestamp,
           speedKmh:
             typeof pos.coords.speed === 'number' &&
             !Number.isNaN(pos.coords.speed) &&
@@ -525,13 +551,16 @@ export default function FieldPage() {
       const res = await fetch('/api/centers')
       if (!res.ok) return
       const data = await res.json()
-      const all: { id: string; name: string; code?: string | null; region?: string | null }[] =
+      const all: PickerCenter[] =
         Array.isArray(data.centers)
           ? data.centers.map((c: any) => ({
               id: c.id,
               name: c.name,
               code: c.code || null,
               region: c.regionName || null,
+              lat: typeof c.lat === 'number' ? c.lat : null,
+              lng: typeof c.lng === 'number' ? c.lng : null,
+              radius: typeof c.radius === 'number' ? c.radius : null,
             }))
           : []
       // The picker itself filters by the group's region (with a show-all
@@ -624,7 +653,7 @@ export default function FieldPage() {
           showToast('error', data.error || 'Could not mark present.')
           return
         }
-        showToast('success', 'Recorded with your name and reason. HQ will see it as unconfirmed.')
+        showToast('success', 'Recorded with your name and reason as a manual attendance confirmation.')
         void fetchTeam()
         void fetchAssignment(true)
       } catch {
@@ -671,126 +700,94 @@ export default function FieldPage() {
   // ---- Offline arrival queue -------------------------------------------------
   // The device keeps the time it saw the event (phoneTime); the server adds
   // serverTime when it finally receives it. HQ always gets both timestamps.
-  const readQueuedArrivals = useCallback((): any[] => {
-    if (typeof window === 'undefined') return []
-    try {
-      const queued = JSON.parse(localStorage.getItem(QUEUED_ARRIVALS_KEY) || '[]')
-      return Array.isArray(queued) ? queued : []
-    } catch {
-      return []
-    }
-  }, [])
+  // New events carry the originating officer ID locally. Do not replay
+  // unidentified legacy arrivals or another officer's events after sign-in.
+  const officerId = session?.userId
+  const readQueuedArrivals = useCallback(() => {
+    if (typeof window === 'undefined' || !officerId) return []
+    return readDeliveryQueue(localStorage, QUEUED_ARRIVALS_KEY).filter((entry) => entry.queuedBy === officerId)
+  }, [officerId])
 
-  const queueArrival = useCallback(
-    (payload: Record<string, unknown>) => {
-      if (typeof window === 'undefined') return
-      try {
-        const next = [...readQueuedArrivals(), payload]
-        localStorage.setItem(QUEUED_ARRIVALS_KEY, JSON.stringify(next))
-        setQueuedArrivalCount(next.length)
-      } catch {
-        setQueuedArrivalCount((prev) => prev + 1)
-      }
-    },
-    [readQueuedArrivals],
-  )
+  const queueArrival = useCallback((payload: Record<string, unknown>) => {
+    if (typeof window === 'undefined' || !officerId) return false
+    try {
+      const next = appendDeliveryQueue(localStorage, QUEUED_ARRIVALS_KEY, { ...payload, queuedBy: officerId })
+      setQueuedArrivalCount(next.filter((entry) => entry.queuedBy === officerId).length)
+      return true
+    } catch {
+      showToast('error', 'Could not save the check-in update on this device. Reconnect and retry.')
+      return false
+    }
+  }, [officerId, showToast])
 
   const flushQueuedArrivals = useCallback(async () => {
-    const queue = readQueuedArrivals()
-    if (queue.length === 0) {
-      setQueuedArrivalCount(0)
-      return
-    }
-    let delivered = 0
-    const remaining: any[] = []
-    for (const payload of queue) {
-      try {
-        const res = await fetch('/api/field/arrival', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify(payload),
-        })
-        // Bad payloads would loop forever; drop them. Keep auth/server failures.
-        if (!shouldRetryArrivalDelivery(res.status)) {
-          delivered += 1
-        } else {
-          remaining.push(payload)
-        }
-      } catch {
-        remaining.push(payload)
-      }
-    }
+    if (!officerId || arrivalFlushRef.current) return
+    arrivalFlushRef.current = true
     try {
-      if (remaining.length === 0) localStorage.removeItem(QUEUED_ARRIVALS_KEY)
-      else localStorage.setItem(QUEUED_ARRIVALS_KEY, JSON.stringify(remaining))
-    } catch {
-      // Storage may be unavailable; the in-memory count still reflects reality.
-    }
-    setQueuedArrivalCount(remaining.length)
-    if (delivered > 0) {
-      showToast(
-        'success',
-        `${delivered} offline check-in update${delivered > 1 ? 's' : ''} sent to Regional Command.`,
-      )
-      void fetchAssignment(true)
-    }
-  }, [fetchAssignment, readQueuedArrivals, showToast])
-
-  // Monitor network status and flush queued offline payloads on reconnect
-  const flushQueuedSos = useCallback(async () => {
-    if (typeof window === 'undefined') return
-    try {
-      const raw = localStorage.getItem(QUEUED_SOS_KEY)
-      if (!raw) {
-        setQueuedSosCount(0)
-        return
-      }
-      const queue: any[] = JSON.parse(raw)
-      if (!Array.isArray(queue) || queue.length === 0) {
-        setQueuedSosCount(0)
-        return
-      }
-
-      const remaining: any[] = []
-      for (const payload of queue) {
-        try {
-          const res = await fetch('/api/incidents', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
+      const result = await flushDeliveryQueue(localStorage, QUEUED_ARRIVALS_KEY,
+        (entry) => entry.queuedBy === officerId,
+        async ({ queuedBy: _owner, ...payload }) => {
+          const res = await fetch('/api/field/arrival', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', body: JSON.stringify(payload),
           })
-          if (!res.ok) remaining.push(payload)
-        } catch {
-          remaining.push(payload)
-        }
+          const outcome = classifyArrivalDelivery(res.status)
+          if (outcome !== 'delivered') return outcome
+          const body = await res.json().catch(() => null)
+          return body?.ok === true ? 'delivered' : 'retry'
+        },
+      )
+      setQueuedArrivalCount(result.pending)
+      if (result.rejected > 0) {
+        showToast('error', `${result.rejected} offline check-in update(s) were rejected and not recorded. Contact Regional Command to reconcile them.`)
+      } else if (result.delivered > 0) {
+        showToast('success', `${result.delivered} offline check-in update(s) recorded by Regional Command.`)
       }
+      if (result.delivered > 0) void fetchAssignment(true)
+    } catch {
+      showToast('error', 'Could not read or update saved check-ins. Delivery is not confirmed.')
+    } finally { arrivalFlushRef.current = false }
+  }, [officerId, fetchAssignment, showToast])
 
-      if (remaining.length === 0) {
-        localStorage.removeItem(QUEUED_SOS_KEY)
-        setQueuedSosCount(0)
+  const flushQueuedSos = useCallback(async () => {
+    if (typeof window === 'undefined' || !officerId || sosFlushRef.current) return
+    sosFlushRef.current = true
+    try {
+      const result = await flushDeliveryQueue(localStorage, QUEUED_SOS_KEY,
+        (entry) => entry.reportedBy === officerId,
+        async (payload) => {
+          const res = await postSosAlert(payload)
+          return await hasSosReceipt(res) ? 'delivered' : 'retry'
+        },
+      )
+      setQueuedSosCount(result.pending)
+      if (result.delivered > 0) {
         setIsSosActive(true)
-        showToast('success', 'Queued SOS alert transmitted to Regional Command upon reconnect.')
-      } else {
-        localStorage.setItem(QUEUED_SOS_KEY, JSON.stringify(remaining))
-        setQueuedSosCount(remaining.length)
+        setSosDelivery('sent')
+        showToast('success', 'Queued SOS recorded by Regional Command. A response is not yet confirmed.')
+      } else if (result.pending > 0) {
+        setSosDelivery('queued')
       }
     } catch {
-      // ignore storage errors
-    }
-  }, [showToast])
+      showToast('error', 'Unable to update saved SOS alerts. Call for help directly if needed.')
+    } finally { sosFlushRef.current = false }
+  }, [officerId, showToast])
 
+  // Retry when a connection returns AND when an authenticated officer reopens
+  // the page while online. Do not dispatch anything merely from an empty queue.
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const sos = JSON.parse(localStorage.getItem(QUEUED_SOS_KEY) || '[]')
-        if (Array.isArray(sos)) setQueuedSosCount(sos.length)
-      } catch {
-        setQueuedSosCount(0)
-      }
+    if (!officerId) return
+    try {
+      const sos = readDeliveryQueue(localStorage, QUEUED_SOS_KEY).filter((entry) => entry.reportedBy === officerId)
+      setQueuedSosCount(sos.length)
+      if (sos.length) setSosDelivery('queued')
       setQueuedArrivalCount(readQueuedArrivals().length)
+      if (readDeliveryQueue(localStorage, QUEUED_ARRIVALS_KEY).some((entry) => !entry.queuedBy)) {
+        showToast('error', 'Older offline updates have no officer identifier. Contact Regional Command to reconcile them.')
+      }
+    } catch {
+      showToast('error', 'Local offline storage is unavailable. Check-in and SOS delivery must be verified.')
     }
-
     const handleOnline = () => {
       setIsOffline(false)
       void flushQueuedSos()
@@ -800,12 +797,12 @@ export default function FieldPage() {
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
     setIsOffline(!navigator.onLine)
-    if (navigator.onLine) void flushQueuedArrivals()
+    if (navigator.onLine) handleOnline()
     return () => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [flushQueuedArrivals, flushQueuedSos, readQueuedArrivals])
+  }, [officerId, flushQueuedArrivals, flushQueuedSos, readQueuedArrivals, showToast])
 
   // Keeps the "please confirm now" reminder honest without extra API calls.
   useEffect(() => {
@@ -870,6 +867,9 @@ export default function FieldPage() {
     return Math.round(R * c)
   }
 
+  // Cached native fixes and a denied GPS watcher are not current presence proof.
+  const gpsFresh = Boolean(liveCoords && gpsStatus === 'active' &&
+    Math.abs(Date.now() - liveCoords.fixAt) <= 120_000)
   let effectiveUserLat: number | undefined = undefined
   let effectiveUserLng: number | undefined = undefined
   let distanceMeters: number | null = null
@@ -885,7 +885,7 @@ export default function FieldPage() {
         activeVenue.lat,
         activeVenue.lng,
       )
-      isInside = distanceMeters <= geofenceRadius
+      isInside = gpsFresh && distanceMeters <= geofenceRadius
     }
   }
 
@@ -898,6 +898,7 @@ export default function FieldPage() {
     async (action: 'detect_arrival' | 'done', venueId?: string) => {
       const payload = {
         action,
+        centerId: venueId,
         lat: liveCoords?.lat,
         lng: liveCoords?.lng,
         accuracyM: liveCoords?.accuracy,
@@ -911,7 +912,8 @@ export default function FieldPage() {
           credentials: 'include',
           body: JSON.stringify(payload),
         })
-        if (!res.ok && (isOffline || res.status >= 500)) queueArrival(payload)
+        if (!res.ok && (isOffline || shouldRetryArrivalDelivery(res.status))) queueArrival(payload)
+        else if (!res.ok) showToast('error', 'Check-in update was rejected. Wait for a reliable GPS fix or contact Regional Command.')
       } catch {
         // Offline or a dead gateway — keep the device timestamp for the flush.
         queueArrival(payload)
@@ -925,34 +927,39 @@ export default function FieldPage() {
       liveCoords?.accuracy,
       distanceMeters,
       queueArrival,
+      showToast,
     ],
   )
 
   useEffect(() => {
-    const venueId = activeVenue?.code || 'none'
-    if (!activeVenue || liveCoords === null || distanceMeters === null) {
+    const venueId = activeVenue?.id || activeVenue?.code || 'none'
+    if (!activeVenue || liveCoords === null || !gpsFresh || distanceMeters === null) {
       insideSinceRef.current = null
       return
     }
     const inside = distanceMeters <= geofenceRadius
     if (inside) {
-      if (insideSinceRef.current === null) insideSinceRef.current = Date.now()
+      if (insideSinceRef.current === null) {
+        insideSinceRef.current = Date.now()
+        departurePostedRef.current = ''
+      }
       const dwellMs = Date.now() - insideSinceRef.current
       const key = `${new Date().toISOString().slice(0, 10)}:${venueId}`
       if (dwellMs >= 120_000 && arrivalPostedRef.current !== key) {
         arrivalPostedRef.current = key
-        void postArrival('detect_arrival', venueId)
+        void postArrival('detect_arrival', activeVenue.id)
       }
       return
     }
     const wasInside = insideSinceRef.current !== null
     if (wasInside && departurePostedRef.current !== venueId) {
       departurePostedRef.current = venueId
-      void postArrival('done', venueId)
+      arrivalPostedRef.current = ''
+      void postArrival('done', activeVenue.id)
     }
     insideSinceRef.current = null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveCoords, activeVenue, distanceMeters, geofenceRadius, postArrival])
+  }, [liveCoords, gpsFresh, activeVenue, distanceMeters, geofenceRadius, postArrival])
 
   const statusCardState: StatusCardState = isCheckedIn
     ? 'checked-in'
@@ -1205,80 +1212,53 @@ export default function FieldPage() {
     }
   }
 
-  // Dispatch Emergency SOS Incident to Neon DB (or queue offline)
-  const dispatchSosIncident = useCallback(
-    async (notes?: string) => {
-      if (!session?.userId) return
-      logTelemetry({
-        eventType: 'action',
-        route: window.location.pathname,
-        message: 'SOS triggered',
-        metadata: { offline: isOffline, centerName: centerVenue },
-      })
-      const payload = {
-        reportedBy: session.userId,
-        centerCode,
-        centerName: centerVenue,
-        lat: effectiveUserLat,
-        lng: effectiveUserLng,
-        battery: batteryLevel,
-        distanceMeters,
-        isSos: true,
-        category: 'SOS',
-        severity: 'CRITICAL',
-        description:
-          notes?.trim() ||
-          `Field officer ${officerName} triggered an immediate emergency SOS distress signal at ${centerVenue}.`,
-      }
+  // Distinguish confirmed receipt, durable offline queue and unknown/failed
+  // delivery. Never set the active beacon until the server returns a receipt.
+  const dispatchSosIncident = useCallback(async (notes?: string): Promise<SosDeliveryStatus> => {
+    if (!session?.userId) return 'failed'
+    if (sosInFlightRef.current) return sosInFlightRef.current
+    if (isSosActive) return 'sent'
+    if (queuedSosCount > 0) {
+      if (navigator.onLine) void flushQueuedSos()
+      return 'queued'
+    }
+    const reporterId = session.userId
+    const offline = isOffline || !navigator.onLine
+    const payload = {
+      reportedBy: reporterId, centerCode, centerName: centerVenue,
+      lat: effectiveUserLat, lng: effectiveUserLng, battery: batteryLevel,
+      distanceMeters, isSos: true, category: 'SOS', severity: 'CRITICAL',
+      description: notes?.trim() || `Field officer ${officerName} triggered an emergency SOS at ${centerVenue}.`,
+    }
+    logTelemetry({ eventType: 'action', route: window.location.pathname,
+      message: 'SOS triggered', metadata: { offline, centerName: centerVenue } })
+    setSosSending(true)
+    const pending = deliverSos({
+      offline,
+      save: () => {
+        const next = appendDeliveryQueue(localStorage, QUEUED_SOS_KEY, payload)
+        setQueuedSosCount(next.filter((entry) => entry.reportedBy === reporterId).length)
+      },
+      send: () => postSosAlert(payload),
+    })
+    sosInFlightRef.current = pending
+    try {
+      const result = await pending
+      setSosDelivery(result)
+      if (result === 'sent') setIsSosActive(true)
+      else if (result === 'failed') showToast('error', sosResultLabel(result))
+      return result
+    } finally { sosInFlightRef.current = null; setSosSending(false) }
+  }, [session?.userId, isSosActive, queuedSosCount, flushQueuedSos, centerCode, centerVenue,
+    effectiveUserLat, effectiveUserLng, batteryLevel, distanceMeters, officerName, isOffline, showToast])
 
-      if (isOffline) {
-        if (typeof window !== 'undefined') {
-          try {
-            const existing = JSON.parse(localStorage.getItem(QUEUED_SOS_KEY) || '[]')
-            const next = Array.isArray(existing) ? [...existing, payload] : [payload]
-            localStorage.setItem(QUEUED_SOS_KEY, JSON.stringify(next))
-            setQueuedSosCount(next.length)
-          } catch {
-            setQueuedSosCount((prev) => prev + 1)
-          }
-        }
-        return
-      }
-
-      try {
-        const res = await fetch('/api/incidents', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-        if (res.ok) {
-          setIsSosActive(true)
-        } else {
-          const err = await res.json().catch(() => ({}))
-          showToast('error', err.error || 'Failed to log SOS incident.')
-        }
-      } catch {
-        showToast('error', 'Network error dispatching SOS signal.')
-      }
-    },
-    [
-      session?.userId,
-      centerCode,
-      centerVenue,
-      effectiveUserLat,
-      effectiveUserLng,
-      batteryLevel,
-      distanceMeters,
-      officerName,
-      isOffline,
-      showToast,
-    ],
-  )
-
-  const handleTriggerSos = async () => {
-    await dispatchSosIncident()
-    setIsSosActive(true)
+  const handleTriggerSos = async (): Promise<SosDeliveryStatus> => {
+    // The direct-call option must be available even while the server is slow.
+    if (!isSosActive && !queuedSosCount) setSosDelivery(null)
     setSosModalOpen(true)
+    const result = await dispatchSosIncident()
+    setSosDelivery(result)
+    return result
   }
 
   // Routine issue report — deliberately separate from the emergency SOS path.
@@ -1339,6 +1319,7 @@ export default function FieldPage() {
         }
       }
       setIsSosActive(false)
+      setSosDelivery(null)
       showToast('success', 'Emergency SOS alert stood down and verified.')
       void fetchAssignment(true)
       return { ok: true }
@@ -1351,8 +1332,10 @@ export default function FieldPage() {
   // re-checks the geofence, matches the timetable paper and snapshots names.
   const handleSubmitVisit = useCallback(
     async (centerId: string, photoDataUrl: string) => {
-      if (!session?.userId || !liveCoords || visitBusy) return
+      if (!session?.userId || visitBusy) return
       setVisitBusy(true)
+      const currentFix = liveCoords && gpsStatus === 'active' &&
+        Math.abs(Date.now() - liveCoords.fixAt) <= 120_000 ? liveCoords : null
       try {
         const res = await fetch('/api/field/inspections', {
           method: 'POST',
@@ -1360,9 +1343,9 @@ export default function FieldPage() {
           credentials: 'include',
           body: JSON.stringify({
             centerId,
-            lat: liveCoords.lat,
-            lng: liveCoords.lng,
-            accuracyM: liveCoords.accuracy,
+            lat: currentFix?.lat ?? null,
+            lng: currentFix?.lng ?? null,
+            accuracyM: currentFix?.accuracy == null ? undefined : Math.round(currentFix.accuracy),
             photoDataUrl,
           }),
         })
@@ -1372,12 +1355,13 @@ export default function FieldPage() {
           return
         }
         setVisitOpen(false)
-        showToast(
-          'success',
-          data.visit?.matchedExamPaper
-            ? `Visit recorded — ${data.visit.matchedExamPaper}`
-            : 'Visit recorded. Thank you.',
-        )
+        if (data.visit?.needsReview) {
+          showToast('success', `Visit submitted for command review. ${visitVerificationLabel(data.visit.geofenceStatus)}. Attendance not confirmed.`)
+        } else if (!data.visit?.arrivalConfirmed) {
+          showToast('error', 'Photo visit recorded, but attendance confirmation was not verified. Contact Regional Command.')
+        } else {
+          showToast('success', 'Visit recorded and arrival confirmed.')
+        }
         announceDataChanged()
         void fetchAssignment(true)
         void fetchTeam()
@@ -1387,7 +1371,7 @@ export default function FieldPage() {
         setVisitBusy(false)
       }
     },
-    [session?.userId, liveCoords, visitBusy, showToast, fetchAssignment, fetchTeam],
+    [session?.userId, liveCoords, gpsStatus, visitBusy, showToast, fetchAssignment, fetchTeam],
   )
 
   // Officer chooses their OWN school for the roster date (verbal dispatch:
@@ -1444,14 +1428,15 @@ export default function FieldPage() {
     if (!res.ok) {
       throw new Error(data.error || 'Failed to save profile to database.')
     }
-    setSession((prev) => (prev ? { ...prev, ...updated } : null))
+    const { pin: _writeOnlyPin, ...profile } = updated
+    setSession((prev) => (prev ? { ...prev, ...profile, pin: undefined } : null))
     showToast('success', 'Profile details saved to database.')
     return true
   }
 
   const handleLogout = () => {
     signOutEverywhere().finally(() => {
-      router.push('/login')
+      window.location.replace('/login')
     })
   }
 
@@ -1621,12 +1606,19 @@ export default function FieldPage() {
           </div>
         ) : null}
 
+        {queuedSosCount > 0 && (
+          <div role="alert" className="flex items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-950 px-4 py-2 text-xs text-amber-200">
+            <span>SOS saved on this device — not delivered yet. Call directly if you need urgent help.</span>
+            <button type="button" className="shrink-0 rounded-lg border border-amber-400/40 px-3 py-2" onClick={() => { setSosDelivery('queued'); setSosModalOpen(true); if (navigator.onLine) void flushQueuedSos() }}>View / retry</button>
+          </div>
+        )}
+
         {/* Active SOS Beacon Banner (persisted across reloads until stood down or resolved) */}
         {isSosActive && (
           <div className="w-full bg-red-600/20 border-b border-red-500/40 px-4 py-2 flex items-center justify-between text-xs text-red-200">
             <div className="flex items-center gap-2 font-semibold">
               <Radio className="size-4 text-red-400 shrink-0" />
-              <span>Help has been called — Regional Command has your location</span>
+              <span>SOS recorded by Regional Command — response not confirmed</span>
             </div>
             <button
               type="button"
@@ -1681,33 +1673,7 @@ export default function FieldPage() {
 
       {/* 1. MOBILE VIEWPORT (< 1024px): single column with native-app rhythm */}
       <div className="flex-1 lg:hidden w-full">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-4 pt-4 pb-[calc(11rem_+_env(safe-area-inset-bottom))]">
-          {/* Hero map */}
-          <div className="relative h-[300px] w-full shrink-0">
-            {!isDesktop && activeVenue ? (
-              <FieldMap
-                centerName={centerVenue}
-                centerCode={centerCode}
-                centerLat={activeVenue.lat}
-                centerLng={activeVenue.lng}
-                radiusMeters={geofenceRadius}
-                isInside={isInside}
-                distanceMeters={distanceMeters}
-                userLat={effectiveUserLat}
-                userLng={effectiveUserLng}
-              />
-            ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-2 rounded-2xl border border-[#1A2035] bg-[#0C101A] p-6 text-center">
-                <Building2 className="size-7 text-slate-500" />
-                <div className="text-xs font-semibold text-slate-300">
-                  {isAssignmentLoading
-                    ? 'Loading assigned venue…'
-                    : 'No examination centre assigned yet'}
-                </div>
-              </div>
-            )}
-          </div>
-
+        <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-4 pb-[calc(12rem_+_env(safe-area-inset-bottom))]">
           {/* Check-in status */}
           <section className="flex flex-col gap-2.5">
             <SectionLabel>Check-in status</SectionLabel>
@@ -1726,18 +1692,6 @@ export default function FieldPage() {
             </div>
           </section>
 
-          {/* Your centre */}
-          <section className="flex flex-col gap-2.5">
-            <SectionLabel>Your centre</SectionLabel>
-            <VenueCard
-              venueName={centerVenue}
-              venueCode={centerCode}
-              zoneName={centerZone}
-              regionName={centerRegion}
-            />
-            {todaySchoolCard}
-          </section>
-
           {/* Today's duty */}
           <section className="flex flex-col gap-2.5">
             <SectionLabel>Today&apos;s duty</SectionLabel>
@@ -1748,7 +1702,13 @@ export default function FieldPage() {
             )}
             {confirmationNotice}
             {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
+            {!isCheckedIn && !isAssignmentLoading && (!isInside || !activeVenue) && (
+              <button type="button" onClick={() => setVisitOpen(true)}
+                className="h-11 w-full rounded-xl border border-amber-500/30 text-sm font-semibold text-amber-200 bg-amber-500/5 hover:bg-amber-500/10">
+                Submit visit for review
+              </button>
+            )}
+            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && isInside && Boolean(activeVenue) && (
               <button
                 type="button"
                 onClick={() => setVisitOpen(true)}
@@ -1759,11 +1719,29 @@ export default function FieldPage() {
             )}
           </section>
 
+          {/* Venue and roster come after the primary duty and check-in state. */}
+          <section className="flex flex-col gap-2.5">
+            <SectionLabel>Your centre &amp; group</SectionLabel>
+            {activeVenue && <VenueCard venueName={centerVenue} venueCode={centerCode} zoneName={centerZone} regionName={centerRegion} />}
+            {todaySchoolCard}
+          </section>
+
+          {activeVenue && !isDesktop && (
+            <section className="flex flex-col gap-2.5">
+              <SectionLabel>Centre map</SectionLabel>
+              <div className="relative h-[240px] w-full shrink-0">
+                <FieldMap centerName={centerVenue} centerCode={centerCode} centerLat={activeVenue.lat}
+                  centerLng={activeVenue.lng} radiusMeters={geofenceRadius} isInside={isInside}
+                  distanceMeters={distanceMeters} userLat={effectiveUserLat} userLng={effectiveUserLng} />
+              </div>
+            </section>
+          )}
+
           {/* Schedule — the card carries its own expand header */}
           {todayTimeline.length > 0 && <DayTimeline items={todayTimeline} collapsible={true} />}
 
           <p className="px-2 text-center text-xs leading-snug text-slate-500 select-none">
-            In danger? Press and hold the red SOS button to call for help.
+            In danger? Hold Emergency SOS to send an alert. Call directly if immediate help is needed.
           </p>
         </div>
       </div>
@@ -1775,9 +1753,11 @@ export default function FieldPage() {
             <div className="min-w-0 flex-1">
               <CheckInButton
                 isInside={isInside && Boolean(activeVenue)}
-                distanceMeters={distanceMeters}
+                distanceMeters={gpsFresh ? distanceMeters : null}
                 geofenceRadius={geofenceRadius}
                 isCheckedIn={isCheckedIn}
+                hasAssignedCentre={Boolean(activeVenue)}
+                assignmentLoading={isAssignmentLoading}
                 onCheckIn={() => setVisitOpen(true)}
                 onCheckOut={handleCheckOut}
               />
@@ -1794,38 +1774,17 @@ export default function FieldPage() {
       </div>
 
       {/* 2. DESKTOP VIEWPORT (>= 1024px): Two columns with 20px gap */}
-      <div className="hidden lg:flex flex-1 p-5 gap-5 max-w-7xl mx-auto w-full items-stretch min-h-[calc(100vh-64px)] pb-6">
-        {/* Left Column: Map Card extending down to match right panel */}
-        <div className="flex-1 min-h-[720px] xl:min-h-[760px] h-full relative flex flex-col self-stretch">
-          {isDesktop && activeVenue ? (
-            <FieldMap
-              centerName={centerVenue}
-              centerCode={centerCode}
-              centerLat={activeVenue.lat}
-              centerLng={activeVenue.lng}
-              radiusMeters={geofenceRadius}
-              isInside={isInside}
-              distanceMeters={distanceMeters}
-              userLat={effectiveUserLat}
-              userLng={effectiveUserLng}
-            />
-          ) : isDesktop ? (
-            <div className="size-full min-h-[330px] flex-1 rounded-2xl border border-[#1A2035] bg-[#0C101A] flex flex-col items-center justify-center p-8 text-center gap-3">
-              <Building2 className="size-10 text-slate-500" />
-              <div className="text-sm font-semibold text-slate-200">
-                {isAssignmentLoading
-                  ? 'Loading your duty assignment…'
-                  : 'No examination centre assigned'}
-              </div>
-              <p className="text-xs text-slate-400 max-w-sm">
-                Contact Regional Command to assign you an examination centre and paper timetable.
-              </p>
-            </div>
-          ) : null}
-        </div>
+      <div className={`hidden lg:flex flex-1 p-5 gap-5 mx-auto w-full items-start pb-24 ${activeVenue ? 'max-w-7xl' : 'max-w-3xl'}`}>
+        {isDesktop && activeVenue && (
+          <div className="flex-1 sticky top-20 h-[calc(100vh-100px)] min-h-[420px] flex flex-col">
+            <FieldMap centerName={centerVenue} centerCode={centerCode} centerLat={activeVenue.lat}
+              centerLng={activeVenue.lng} radiusMeters={geofenceRadius} isInside={isInside}
+              distanceMeters={distanceMeters} userLat={effectiveUserLat} userLng={effectiveUserLng} />
+          </div>
+        )}
 
-        {/* Right Column: 460px panel with action dock pinned to bottom */}
-        <div className="w-[460px] flex flex-col justify-between space-y-3.5 self-stretch shrink-0">
+        {/* Primary duty, roster and actions */}
+        <div className={`${activeVenue ? 'w-[460px]' : 'w-full'} flex flex-col gap-3.5 shrink-0`}>
           <div className="space-y-3.5">
             {/* Status Card */}
             <StatusCard
@@ -1841,27 +1800,28 @@ export default function FieldPage() {
             {detectionNote}
 
             {/* Venue Card */}
-            <VenueCard
-              venueName={centerVenue}
-              venueCode={centerCode}
-              zoneName={centerZone}
-              regionName={centerRegion}
-            />
-
-            {todaySchoolCard}
+            {activeVenue && <VenueCard venueName={centerVenue} venueCode={centerCode} zoneName={centerZone} regionName={centerRegion} />}
 
             {/* Paper / Arrive Tiles */}
             {emptyDutyCard ?? <PaperTiles assignment={paperAssignment} />}
+
+            {todaySchoolCard}
 
             {/* Today Timeline */}
             {todayTimeline.length > 0 && <DayTimeline items={todayTimeline} />}
           </div>
 
           {/* Action Dock (Pinned to panel bottom) */}
-          <div className="space-y-2.5 pt-2">
+          <div className="sticky bottom-0 z-20 space-y-2.5 rounded-xl border border-[#1A2035] bg-[#0A0D18] p-3">
             {confirmationNotice}
             {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
+            {!isCheckedIn && !isAssignmentLoading && (!isInside || !activeVenue) && (
+              <button type="button" onClick={() => setVisitOpen(true)}
+                className="h-11 w-full rounded-xl border border-amber-500/30 text-sm font-semibold text-amber-200 bg-amber-500/5 hover:bg-amber-500/10">
+                Submit visit for review
+              </button>
+            )}
+            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && isInside && Boolean(activeVenue) && (
               <button
                 type="button"
                 onClick={() => setVisitOpen(true)}
@@ -1872,17 +1832,14 @@ export default function FieldPage() {
             )}
             <CheckInButton
               isInside={isInside && Boolean(activeVenue)}
-              distanceMeters={distanceMeters}
+              distanceMeters={gpsFresh ? distanceMeters : null}
               geofenceRadius={geofenceRadius}
               isCheckedIn={isCheckedIn}
+              hasAssignedCentre={Boolean(activeVenue)}
+              assignmentLoading={isAssignmentLoading}
               onCheckIn={() => setVisitOpen(true)}
               onCheckOut={handleCheckOut}
             />
-
-
-            {flagEnabled('sos_alerts') ? (
-              <SosHoldButton onTriggerSos={handleTriggerSos} isOffline={isOffline} variant="dock" />
-            ) : null}
 
             <ReportButton
               onOpenReport={() => setReportModalOpen(true)}
@@ -1890,7 +1847,7 @@ export default function FieldPage() {
             />
 
             <p className="text-xs text-slate-500 text-center select-none pt-1">
-              Keyboard: focus SOS and hold Space for 1 second.
+              Keyboard: focus Emergency SOS and hold Space for 1 second.
             </p>
           </div>
         </div>
@@ -1906,13 +1863,13 @@ export default function FieldPage() {
         open={visitOpen}
         centers={centerOptions}
         initialCenterId={
-          assignment.plan?.centerId ||
+          assignment.plan?.centerId || activeVenue?.id ||
           centerOptions.find((c) => c.id && c.code && activeVenue && c.code === activeVenue.code)?.id ||
           null
         }
         defaultRegion={session?.region || undefined}
         gps={
-          liveCoords
+          liveCoords && gpsFresh
             ? {
                 lat: liveCoords.lat,
                 lng: liveCoords.lng,
@@ -1932,6 +1889,8 @@ export default function FieldPage() {
         isOpen={sosModalOpen}
         onClose={() => setSosModalOpen(false)}
         initialTriggered={isSosActive}
+        deliveryStatus={sosDelivery}
+        sending={sosSending}
         officerName={officerName}
         venueName={centerVenue}
         centerCode={centerCode}
@@ -1942,7 +1901,7 @@ export default function FieldPage() {
                 lng: `${Math.abs(effectiveUserLng).toFixed(4)}° ${
                   effectiveUserLng >= 0 ? 'E' : 'W'
                 }`,
-                acc: liveCoords ? `±${liveCoords.accuracy}m` : 'Simulated',
+                acc: liveCoords ? `±${liveCoords.accuracy}m` : 'Unavailable',
               }
             : { lat: '--', lng: '--', acc: 'Acquiring' }
         }

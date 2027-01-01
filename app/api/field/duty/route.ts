@@ -187,6 +187,7 @@ export async function GET(request: Request) {
       const c = centreRows[0]
       if (c) {
         venue = {
+          id: c.id,
           name: c.name,
           code: c.code,
           zone: c.districtName ? `${c.districtName} Examination Zone` : 'Examination Zone',
@@ -302,6 +303,7 @@ export async function GET(request: Request) {
     const latestAssignment = await db
       .select({
         status: schema.assignments.status,
+        centerId: schema.assignments.centerId,
         checkInTime: schema.assignments.checkInTime,
         date: schema.assignments.date,
       })
@@ -309,8 +311,9 @@ export async function GET(request: Request) {
       .where(eq(schema.assignments.officerId, officerId))
       .orderBy(desc(schema.assignments.updatedAt))
       .limit(1)
-    const isCheckedIn = latestAssignment[0]?.status === 'ON_SITE'
-    const checkInDate = latestAssignment[0]?.checkInTime ? new Date(latestAssignment[0].checkInTime) : null
+    const isCheckedIn = Boolean(venue?.id && latestAssignment[0]?.status === 'ON_SITE' &&
+      latestAssignment[0]?.date === todayStr && latestAssignment[0]?.centerId === venue.id)
+    const checkInDate = isCheckedIn && latestAssignment[0]?.checkInTime ? new Date(latestAssignment[0].checkInTime) : null
 
     // Today's arrival/departure state (for "I'm here" / auto-detection UI).
     const todayStr0 = todayStr
@@ -324,13 +327,16 @@ export async function GET(request: Request) {
     const todayArrival = todayEvents.find((e) => e.kind === 'ARRIVAL') || null
     const todayDeparture = todayEvents.find((e) => e.kind === 'DEPARTURE') || null
 
-    // A human-confirmed arrival counts as checked in even without a shift
-    // assignment row (verbal-dispatch officers have a plan, not a deployment).
-    // Any confirmed ARRIVAL today counts — later auto-detect arrivals are
-    // unconfirmed pings and must not mask the human confirmation.
-    const humanCheckedIn =
-      todayEvents.some((e) => e.kind === 'ARRIVAL' && Boolean(e.confirmedAt)) && !todayDeparture
+    // A prior school's check-in or an earlier shift must not mark the current
+    // school as present. A matching confirmed arrival after the last departure
+    // remains valid even if a later auto-detection for that school is pending.
+    const matchingArrival = todayEvents.find((e) =>
+      e.kind === 'ARRIVAL' && e.centerId === venue?.id && Boolean(e.confirmedAt) &&
+      (!todayDeparture || e.serverTime > todayDeparture.serverTime))
+    const humanCheckedIn = Boolean(venue?.id && matchingArrival && todayArrival?.centerId === venue.id)
     const effectiveCheckedIn = isCheckedIn || humanCheckedIn
+    const currentArrival = venue?.id && todayArrival && todayArrival.centerId === venue.id &&
+      (!todayDeparture || todayArrival.serverTime > todayDeparture.serverTime) ? todayArrival : null
 
     // SOS flag from the user row.
     const userRows = await db
@@ -357,14 +363,14 @@ export async function GET(request: Request) {
       nextPaper,
       isCheckedIn: effectiveCheckedIn,
       assignmentStatus:
-        latestAssignment[0]?.status || (effectiveCheckedIn ? 'ON_SITE' : isDeployed ? 'PENDING' : 'UNASSIGNED'),
+        effectiveCheckedIn ? 'ON_SITE' : (venue ? 'PENDING' : 'UNASSIGNED'),
       checkInTimeIso:
-        effectiveCheckedIn && (checkInDate || todayArrival?.serverTime)
-          ? (checkInDate || todayArrival!.serverTime).toISOString()
+        effectiveCheckedIn && (checkInDate || matchingArrival?.serverTime)
+          ? (checkInDate || matchingArrival!.serverTime).toISOString()
           : null,
       checkInTimeFormatted:
-        effectiveCheckedIn && (checkInDate || todayArrival?.serverTime)
-          ? (checkInDate || todayArrival!.serverTime).toLocaleTimeString('en-GB', {
+        effectiveCheckedIn && (checkInDate || matchingArrival?.serverTime)
+          ? (checkInDate || matchingArrival!.serverTime).toLocaleTimeString('en-GB', {
               hour: '2-digit',
               minute: '2-digit',
             }) + ' GMT'
@@ -372,11 +378,11 @@ export async function GET(request: Request) {
       isSosActive: Boolean(userRows[0]?.isSosActive),
       refreshIntervalMs,
       today: {
-        arrival: todayArrival
+        arrival: currentArrival
           ? {
-              at: todayArrival.serverTime,
-              accuracyTier: todayArrival.accuracyTier,
-              confirmed: Boolean(todayArrival.confirmedAt),
+              at: currentArrival.serverTime,
+              accuracyTier: currentArrival.accuracyTier,
+              confirmed: Boolean(currentArrival.confirmedAt),
             }
           : null,
         departure: todayDeparture

@@ -26,8 +26,41 @@ export function sosCountdownLabel(progress: number): string {
 }
 
 /** Result line after a completed hold. */
-export function sosResultLabel(isOffline: boolean): string {
-  return isOffline
-    ? 'SOS saved — it will send when you are back online'
-    : 'Help sent — Regional Command has your location'
+export function sosResultLabel(status: SosDeliveryStatus): string {
+  if (status === 'sent') return 'SOS recorded by Regional Command — response not yet confirmed'
+  if (status === 'queued') return 'SOS saved on this device — not sent yet. Call for help if possible.'
+  return 'SOS delivery not confirmed — retry or call for help directly.'
+}
+
+/** A completed hold is not a delivery acknowledgement. */
+export type SosDeliveryStatus = 'sent' | 'queued' | 'failed'
+
+/** The live endpoint returns an incident receipt only after recording the alert. */
+export async function hasSosReceipt(response: Pick<Response, 'ok' | 'json'>): Promise<boolean> {
+  if (!response.ok) return false
+  try {
+    const data = await response.json()
+    return data?.success === true && typeof data.incident?.id === 'string' && data.incident.id.length > 0
+  } catch {
+    return false
+  }
+}
+
+/** A queue may be called "saved" only after persistent storage succeeds. */
+export async function deliverSos({ offline, save, send }: {
+  offline: boolean
+  save: () => void
+  send: () => Promise<Pick<Response, 'ok' | 'json'>>
+}): Promise<SosDeliveryStatus> {
+  try {
+    if (offline) {
+      save()
+      return 'queued'
+    }
+    return await hasSosReceipt(await send()) ? 'sent' : 'failed'
+  } catch {
+    // A transport failure is ambiguous; never announce success or silently
+    // resend the request (which could create a duplicate emergency alert).
+    return 'failed'
+  }
 }

@@ -32,7 +32,7 @@ export interface TeamMemberPlan {
     assignedByRole?: string | null
     assignedByName?: string | null
   } | null
-  arrival: { at: string | null; confirmedAt: string | null; accuracyTier: string | null } | null
+  arrival: { centerId?: string | null; at: string | null; confirmedAt: string | null; accuracyTier: string | null } | null
   departure: { at: string | null; duringPaper: boolean } | null
 }
 
@@ -81,6 +81,12 @@ function tomorrowGmtString(): string {
 }
 
 function StatusLine({ member }: { member: TeamMemberPlan }) {
+  if (member.planned && member.arrival && member.arrival.centerId !== undefined &&
+      member.arrival.centerId !== member.planned.centerId) {
+    return <span className="inline-flex items-center gap-1.5 text-amber-300">
+      <TriangleAlert className="size-3.5 shrink-0" /> Arrival recorded for another school
+    </span>
+  }
   if (member.arrival?.confirmedAt) {
     return (
       <span className="inline-flex items-center gap-1.5 text-emerald-400">
@@ -213,7 +219,7 @@ export function TodaySchoolCard({
                   type="button"
                   aria-pressed={viewedDate === option.value}
                   onClick={() => onRosterDateChange?.(option.value)}
-                  className={`min-h-8 rounded-full px-3 text-[11px] font-semibold transition cursor-pointer ${
+                  className={`min-h-11 rounded-full px-3 text-[11px] font-semibold transition cursor-pointer ${
                     viewedDate === option.value
                       ? 'bg-[#1E2B7B] text-white'
                       : 'text-slate-400 hover:text-white'
@@ -287,7 +293,7 @@ export function TodaySchoolCard({
                       type="button"
                       onClick={() => setSelfPickerOpen(true)}
                       aria-label={m.planned ? 'Change my school' : 'Choose my school'}
-                      className="mt-0.5 min-h-9 px-1 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+                      className="mt-0.5 min-h-11 px-2 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
                     >
                       {m.planned ? 'Change' : 'Choose school'}
                     </button>
@@ -374,6 +380,7 @@ export function TodaySchoolCard({
       <SchoolPickerSheet
         open={selfPickerOpen}
         title="Choose my school"
+        requireConfirmation
         subtitle={
           isTodayView
             ? (regionName ? `${formatRegionLabel(regionName)} · today` : 'Today')

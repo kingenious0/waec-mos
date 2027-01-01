@@ -107,13 +107,14 @@ export async function officerGroupPlanCenterId(
 /** The deployment covering `date`: a that-day override wins over the series anchor. */
 function pickDeployment(
   rows: Array<{ centerId: string; deploymentDate: string }>,
-  date: string
+  date: string,
+  currentOnly = false
 ): string | null {
   const override = rows.find((d) => d.deploymentDate === date)
   if (override) return override.centerId
   const anchor = rows.find((d) => !d.deploymentDate)
   if (anchor) return anchor.centerId
-  return rows[0]?.centerId || null
+  return currentOnly ? null : rows[0]?.centerId || null
 }
 
 /**
@@ -122,7 +123,8 @@ function pickDeployment(
  */
 export async function resolveOfficerCentre(
   officerId: string,
-  date: string = todayGmt()
+  date: string = todayGmt(),
+  currentOnly = false
 ): Promise<OfficerCentrePick | null> {
   if (!isLiveDatabase || !db) return null
 
@@ -149,7 +151,8 @@ export async function resolveOfficerCentre(
     .from(schema.officerDeployments)
     .where(eq(schema.officerDeployments.officerId, officerId))
     .orderBy(desc(schema.officerDeployments.updatedAt))
-  const deployment = pickDeployment(deploymentRows, date)
+  const deployment = pickDeployment(deploymentRows, date, currentOnly)
+  if (currentOnly) return pickOfficerCentre({ dailyPlan, groupPlan, deployment })
 
   const checkInRows = await db
     .select({ centerId: schema.assignments.centerId })
@@ -182,9 +185,10 @@ export async function resolveOfficerCentreDetail(
  */
 export async function resolveOfficerVenue(
   officerId: string,
-  date: string = todayGmt()
+  date: string = todayGmt(),
+  currentOnly = false
 ): Promise<OfficerVenueDetail | null> {
-  const pick = await resolveOfficerCentre(officerId, date)
+  const pick = await resolveOfficerCentre(officerId, date, currentOnly)
   if (!pick || !db) return null
 
   const rows = await db
@@ -205,8 +209,8 @@ export async function resolveOfficerVenue(
     ...pick,
     name: c.name,
     code: c.code,
-    lat: Number(c.lat) || null,
-    lng: Number(c.lng) || null,
+    lat: c.lat == null || !Number.isFinite(Number(c.lat)) ? null : Number(c.lat),
+    lng: c.lng == null || !Number.isFinite(Number(c.lng)) ? null : Number(c.lng),
     radiusMeters: Number(c.radius) || null,
   }
 }

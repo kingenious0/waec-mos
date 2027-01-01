@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
-import { and, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, isNull, or, sql, desc } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { loadOfficerGroup } from '@/lib/field/groups'
 
@@ -146,6 +146,7 @@ export async function GET(request: Request) {
         : await db
             .select({
               officerId: schema.arrivalEvents.officerId,
+              centerId: schema.arrivalEvents.centerId,
               kind: schema.arrivalEvents.kind,
               serverTime: schema.arrivalEvents.serverTime,
               confirmedAt: schema.arrivalEvents.confirmedAt,
@@ -159,7 +160,7 @@ export async function GET(request: Request) {
                 sql`, `
               )}) AND date_trunc('day', ${schema.arrivalEvents.serverTime}) = ${today}::date`
             )
-            .orderBy(schema.arrivalEvents.serverTime)
+            .orderBy(desc(schema.arrivalEvents.serverTime))
 
     const dayByOfficer = new Map<
       string,
@@ -199,6 +200,7 @@ export async function GET(request: Request) {
             : null,
           arrival: slot?.arrival
             ? {
+                centerId: slot.arrival.centerId,
                 at: slot.arrival.serverTime ? new Date(slot.arrival.serverTime).toISOString() : null,
                 confirmedAt: slot.arrival.confirmedAt
                   ? new Date(slot.arrival.confirmedAt).toISOString()

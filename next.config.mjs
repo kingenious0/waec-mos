@@ -26,7 +26,7 @@ const securityHeaders = [
   },
   // Only send origin (not full URL) as referrer
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  // Lock down browser features; geolocation allowed for /field only via Permissions-Policy
+  // Deny camera by default. The field document receives a narrow override below.
   {
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=(self)',
@@ -50,6 +50,13 @@ const nextConfig = {
       {
         source: '/(.*)',
         headers: securityHeaders,
+      },
+      {
+        source: '/field/:path*',
+        headers: [{
+          key: 'Permissions-Policy',
+          value: 'camera=(self), microphone=(), geolocation=(self)',
+        }],
       },
     ]
   },

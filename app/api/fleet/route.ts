@@ -374,7 +374,9 @@ export async function GET(request: Request) {
           ? new Date(r.checkInTime).getTime()
           : nowMs
         : null
-      const arrivalConfirmedAtMs = confirmedArrivalMs(dayArrival?.confirmedAt, checkInTodayAtMs)
+      // A legacy assignment's check-in cannot confirm an arrival at another centre.
+      const arrivalConfirmedAtMs = confirmedArrivalMs(dayArrival?.confirmedAt,
+        !dayArrival || (dayArrival.centerId && dayArrival.centerId === r.centerId) ? checkInTodayAtMs : null)
       const arrivalConfirmed = arrivalConfirmedAtMs !== null
       const deploymentCenterId = depCenterByOfficer.get(r.userId) || null
       const deploymentName = deploymentCenterId

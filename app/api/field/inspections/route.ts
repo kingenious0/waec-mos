@@ -1,26 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isLiveDatabase } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, lte, isNull, ne } from 'drizzle-orm'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
-import { haversineMeters } from '@/lib/field/geo'
+import { verifyVisit, visitArrivalAction } from '@/lib/field/visit-verification'
+import { resolveOfficerCentre } from '@/lib/field/officer-centre'
 import { loadOfficerGroup } from '@/lib/field/groups'
 import { matchPaperAt } from '@/lib/field/paper-match'
 import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 
-const todayGmt = () => new Date().toISOString().slice(0, 10)
-
 const visitSchema = z.object({
   centerId: z.string().min(1),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
+  lat: z.number().min(-90).max(90).nullable(),
+  lng: z.number().min(-180).max(180).nullable(),
   accuracyM: z.number().int().min(0).max(100000).optional(),
   /** Live camera capture as a JPEG/PNG data URL. Gallery files are rejected
    *  by the client flow; the server requires a real image payload. */
   photoDataUrl: z.string().min(100).max(6_000_000),
-})
+}).refine(({ lat, lng }) => (lat === null) === (lng === null), 'Location coordinates must be supplied together.')
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -69,7 +68,7 @@ export async function POST(request: Request) {
     const parsed = visitSchema.safeParse(await request.json().catch(() => ({})))
     if (!parsed.success) {
       return NextResponse.json(
-        { error: 'A centre, your location and a live photo are required to check in.' },
+        { error: 'A centre and a live photo are required; provide both GPS coordinates or neither.' },
         { status: 400 },
       )
     }
@@ -104,14 +103,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unknown centre.' }, { status: 404 })
     }
 
-    const distanceM = Math.round(
-      haversineMeters(lat, lng, Number(centre.lat), Number(centre.lng)),
-    )
-    const geofenceStatus = distanceM <= (centre.radius || 150) ? 'INSIDE' : 'OUTSIDE'
+    const now = new Date()
+    const today = now.toISOString().slice(0, 10)
+    const assigned = await resolveOfficerCentre(caller.id, today, true)
+    const { status: geofenceStatus, distanceM, needsReview } = verifyVisit({
+      id: centre.id,
+      lat: centre.lat == null ? null : Number(centre.lat),
+      lng: centre.lng == null ? null : Number(centre.lng),
+      radius: centre.radius,
+    }, assigned?.centerId || null, lat !== null && lng !== null ? { lat, lng, accuracyM } : null)
 
     // Paper matching against the active cycle's timetable (GMT, weekend rule).
-    const now = new Date()
-    const today = todayGmt()
     const operation = await activeOperation()
     let matchedPaper: string | null = null
     let sessionSlot: string | null = null
@@ -191,8 +193,8 @@ export async function POST(request: Request) {
       schoolCode: centre.code || null,
       matchedExamPaper: matchedPaper,
       sessionSlot,
-      gpsLat: String(lat),
-      gpsLng: String(lng),
+      gpsLat: lat === null ? null : String(lat),
+      gpsLng: lng === null ? null : String(lng),
       gpsAccuracyM: accuracyM ?? null,
       distanceM,
       geofenceStatus,
@@ -200,23 +202,55 @@ export async function POST(request: Request) {
       visitedAt: now,
     })
 
-    // A submitted inspection is a human confirmation of presence: confirm
-    // today's auto-detected arrival so HQ never shows "unconfirmed" after it.
-    try {
-      const todayStart = new Date(`${today}T00:00:00.000Z`)
-      await db
-        .update(schema.arrivalEvents)
-        .set({ confirmedAt: now })
-        .where(
-          and(
-            eq(schema.arrivalEvents.officerId, caller.id),
-            eq(schema.arrivalEvents.kind, 'ARRIVAL'),
-            gte(schema.arrivalEvents.serverTime, todayStart),
-            sql`${schema.arrivalEvents.confirmedAt} IS NULL`,
-          ),
-        )
-    } catch {
-      // Arrival confirm is best-effort; the visit record is the source of truth.
+    // Exceptions are immutable visits for command review, NOT attendance
+    // confirmations. A valid photo visit may only confirm the latest matching
+    // centre event from this GMT day (never a different centre or old shift).
+    let arrivalConfirmed = false
+    if (!needsReview) {
+      try {
+        const todayStart = new Date(`${today}T00:00:00.000Z`)
+        const [latest] = await db.select({
+          id: schema.arrivalEvents.id,
+          kind: schema.arrivalEvents.kind,
+          centerId: schema.arrivalEvents.centerId,
+          confirmedAt: schema.arrivalEvents.confirmedAt,
+        }).from(schema.arrivalEvents).where(and(
+          eq(schema.arrivalEvents.officerId, caller.id),
+          gte(schema.arrivalEvents.serverTime, todayStart),
+          lte(schema.arrivalEvents.serverTime, now),
+        )).orderBy(desc(schema.arrivalEvents.serverTime), desc(schema.arrivalEvents.id)).limit(1)
+        const action = visitArrivalAction(geofenceStatus, centre.id, latest || null)
+        if (action.kind === 'confirm') {
+          const updated = await db.update(schema.arrivalEvents).set({ confirmedAt: now })
+            .where(and(
+              eq(schema.arrivalEvents.id, action.id),
+              eq(schema.arrivalEvents.officerId, caller.id),
+              eq(schema.arrivalEvents.centerId, centre.id),
+              eq(schema.arrivalEvents.kind, 'ARRIVAL'),
+              gte(schema.arrivalEvents.serverTime, todayStart),
+              isNull(schema.arrivalEvents.confirmedAt),
+            )).returning({ id: schema.arrivalEvents.id })
+          arrivalConfirmed = updated.length === 1
+        } else if (action.kind === 'create') {
+          // Arrived before the 2-minute detector, or after a previous visit.
+          await db.insert(schema.arrivalEvents).values({
+            id: `evt-photo-${visitId}`,
+            officerId: caller.id, centerId: centre.id, kind: 'ARRIVAL',
+            phoneTime: now, serverTime: now, confirmedAt: now,
+            lat: lat === null ? null : String(lat),
+            lng: lng === null ? null : String(lng),
+            accuracyM: accuracyM ?? null, source: 'officer',
+            accuracyTier: accuracyM != null && accuracyM <= 30 ? 'solid' : 'weak',
+            note: 'photo-confirmed',
+          })
+          arrivalConfirmed = true
+        } else if (action.kind === 'already-confirmed') {
+          arrivalConfirmed = true
+        }
+      } catch (error) {
+        // Do not falsely claim attendance confirmation if its write failed.
+        console.error('photo visit arrival confirmation failed:', error)
+      }
     }
 
     return NextResponse.json({
@@ -226,6 +260,8 @@ export async function POST(request: Request) {
         schoolName: centre.name,
         matchedExamPaper: matchedPaper,
         geofenceStatus,
+        needsReview,
+        arrivalConfirmed,
         distanceM,
         visitedAt: now.toISOString(),
       },
@@ -258,6 +294,7 @@ function visitToJson(v: typeof schema.inspectionVisits.$inferSelect) {
     gpsAccuracyM: v.gpsAccuracyM,
     distanceM: v.distanceM,
     geofenceStatus: v.geofenceStatus,
+    needsReview: v.geofenceStatus !== 'INSIDE',
     photoId: v.photoId,
     hasPhoto: Boolean(v.photoId),
     visitedAt: v.visitedAt ? new Date(v.visitedAt).toISOString() : null,
@@ -319,6 +356,7 @@ export async function GET(request: NextRequest) {
       if (sp.get('region')) conditions.push(eq(schema.inspectionVisits.regionSnapshot, sp.get('region')!))
       if (sp.get('district')) conditions.push(eq(schema.inspectionVisits.districtSnapshot, sp.get('district')!))
     }
+    if (sp.get('reviewOnly') === '1') conditions.push(ne(schema.inspectionVisits.geofenceStatus, 'INSIDE'))
     const from = sp.get('dateFrom')
     const to = sp.get('dateTo')
     if (from && DATE_RE.test(from)) conditions.push(gte(schema.inspectionVisits.visitedAt, new Date(`${from}T00:00:00.000Z`)))
@@ -343,7 +381,7 @@ export async function GET(request: NextRequest) {
       }
       const header = [
         'Visited At (GMT)', 'Officer', 'Group', 'Leader', 'Region', 'District',
-        'School', 'School Code', 'Paper', 'Session', 'Geofence', 'Distance (m)', 'GPS Lat', 'GPS Lng',
+        'School', 'School Code', 'Paper', 'Session', 'Geofence', 'Distance (m)', 'GPS Lat', 'GPS Lng', 'GPS Accuracy (m)',
       ]
       const lines = [
         header.join(','),
@@ -351,7 +389,7 @@ export async function GET(request: NextRequest) {
           [
             v.visitedAt, v.officerName, v.groupName, v.leaderName, v.region, v.district,
             v.schoolName, v.schoolCode, v.matchedExamPaper, v.sessionSlot,
-            v.geofenceStatus, v.distanceM, v.gpsLat, v.gpsLng,
+            v.geofenceStatus, v.distanceM, v.gpsLat, v.gpsLng, v.gpsAccuracyM,
           ]
             .map(esc)
             .join(','),

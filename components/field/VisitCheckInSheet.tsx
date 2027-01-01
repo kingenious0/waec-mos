@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import { verifyVisit, visitVerificationLabel } from '@/lib/field/visit-verification'
+import { useDialogFocus } from '@/hooks/use-dialog-focus'
 import { Camera, Check, Loader2, MapPin, RefreshCw, X } from 'lucide-react'
 import {
   SchoolPickerSheet,
@@ -50,85 +52,104 @@ export function VisitCheckInSheet({
 }: VisitCheckInSheetProps) {
   const [selectedCenterId, setSelectedCenterId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const dialogRef = useDialogFocus(open, () => { if (!pickerOpen && !busy) onClose() })
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null)
   const [cameraLive, setCameraLive] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const cameraRequestRef = useRef(0)
 
   useEffect(() => {
     if (open) {
       setSelectedCenterId(initialCenterId || null)
       setPhotoDataUrl(null)
       setCameraError(null)
-      setCameraLive(false)
+      setPickerOpen(false)
+      stopCamera()
     } else {
+      setPickerOpen(false)
       stopCamera()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialCenterId])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !pickerOpen) onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, pickerOpen, onClose])
+  }, [open])
 
   useEffect(() => () => stopCamera(), [])
 
   function stopCamera() {
+    cameraRequestRef.current += 1
     streamRef.current?.getTracks().forEach((t) => t.stop())
     streamRef.current = null
     setCameraLive(false)
+    setStarting(false)
     if (videoRef.current) videoRef.current.srcObject = null
   }
 
   const startCamera = async () => {
+    if (!open || starting) return
+    stopCamera()
+    const requestId = ++cameraRequestRef.current
     setCameraError(null)
     setStarting(true)
     try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable')
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } },
         audio: false,
       })
-      streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play().catch(() => {})
+      // A late permission grant must not leave the camera running after close.
+      if (cameraRequestRef.current !== requestId) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
       }
+      streamRef.current = stream
       setCameraLive(true)
     } catch {
-      setCameraError('Camera is not available. Allow camera access, then try again.')
+      if (cameraRequestRef.current === requestId) setCameraError('Camera is not available. Allow camera access, then try again.')
     } finally {
-      setStarting(false)
+      if (cameraRequestRef.current === requestId) setStarting(false)
     }
   }
 
+  useEffect(() => {
+    if (!cameraLive || !videoRef.current || !streamRef.current) return
+    const video = videoRef.current
+    video.srcObject = streamRef.current
+    void video.play().catch(() => setCameraError('Camera preview could not start. Close the sheet and try again.'))
+  }, [cameraLive, photoDataUrl])
+
   const capturePhoto = () => {
     const video = videoRef.current
-    if (!video || video.videoWidth === 0) return
-    const scale = Math.min(1, 1280 / video.videoWidth)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-    setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.85))
-    stopCamera()
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      setCameraError('Camera is still starting. Wait for the preview, then try again.')
+      return
+    }
+    try {
+      const canvas = document.createElement('canvas')
+      // Keep the capture within the existing server payload limit.
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight))
+      canvas.width = Math.round(video.videoWidth * scale)
+      canvas.height = Math.round(video.videoHeight * scale)
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Capture unavailable')
+      context.drawImage(video, 0, 0, canvas.width, canvas.height)
+      setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.85))
+      setCameraError(null)
+      stopCamera()
+    } catch { setCameraError('Could not capture the photo. Try again.') }
   }
 
   const selectedCenter = centers.find((c) => c.id === selectedCenterId) || null
-  const canSubmit = Boolean(selectedCenter && photoDataUrl && gps && !busy)
+  const verification = selectedCenter ? verifyVisit(selectedCenter, initialCenterId || null, gps) : null
+  const canSubmit = Boolean(selectedCenter && photoDataUrl && !busy)
 
   if (!open) return null
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Check in at your school"
@@ -137,6 +158,7 @@ export function VisitCheckInSheet({
       <button
         type="button"
         aria-label="Close check-in"
+        tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 bg-black/70 cursor-default animate-in fade-in"
       />
@@ -152,6 +174,7 @@ export function VisitCheckInSheet({
             type="button"
             onClick={onClose}
             aria-label="Close"
+            data-initial-focus
             className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 cursor-pointer"
           >
             <X className="size-4" />
@@ -187,24 +210,20 @@ export function VisitCheckInSheet({
           {/* GPS status */}
           <div>
             <p className="mb-1.5 text-sm font-semibold text-slate-300">Your location</p>
-            {gps ? (
-              <p
-                className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
-                  gps.inside
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                }`}
-                role="status"
-              >
-                {gps.inside
-                  ? `Inside the check-in area${gps.distanceM !== null ? ` · ${formatDistance(gps.distanceM)}` : ''}`
-                  : `Outside the boundary${gps.distanceM !== null ? ` · ${formatDistance(gps.distanceM)} — move closer if you can` : ''}`}
-              </p>
+            {verification ? (
+              <div role="status" className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
+                verification.needsReview
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+              }`}>
+                <p>{verification.needsReview ? visitVerificationLabel(verification.status) : 'Inside the check-in area'}
+                  {verification.distanceM !== null ? ` · ${formatDistance(verification.distanceM)}` : ''}</p>
+                {verification.needsReview && (
+                  <p className="mt-1 text-xs">Your photo visit will be recorded for command review. It will not confirm your attendance automatically.</p>
+                )}
+              </div>
             ) : (
-              <p className="flex items-center gap-2 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-3 py-2.5 text-sm text-slate-400" role="status">
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                Finding your location…
-              </p>
+              <p className="text-sm text-slate-400" role="status">Choose the school to check its location.</p>
             )}
           </div>
 
@@ -257,7 +276,7 @@ export function VisitCheckInSheet({
                     <button
                       type="button"
                       onClick={() => void startCamera()}
-                      disabled={starting}
+                      disabled={starting || !selectedCenter || busy}
                       className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#2A3048] bg-[#131823] px-4 text-base font-semibold text-white hover:bg-[#1A2035] disabled:opacity-50 cursor-pointer"
                     >
                       {starting ? (
@@ -267,16 +286,12 @@ export function VisitCheckInSheet({
                       )}
                       Take a live photo
                     </button>
-                    {cameraError && (
-                      <p role="alert" className="text-sm text-rose-300">
-                        {cameraError}
-                      </p>
-                    )}
                     <p className="text-sm text-slate-500">
                       The photo is taken now, in this app — gallery uploads are not used.
                     </p>
                   </>
                 )}
+                {cameraError && <p role="alert" className="text-sm text-rose-300">{cameraError}</p>}
               </div>
             )}
           </div>
@@ -294,7 +309,7 @@ export function VisitCheckInSheet({
             ) : (
               <Check className="size-5" aria-hidden="true" />
             )}
-            {busy ? 'Saving your visit…' : 'Submit check-in'}
+            {busy ? 'Saving your visit…' : verification?.needsReview ? 'Submit for command review' : 'Submit check-in'}
           </button>
           {!photoDataUrl && (
             <p className="text-center text-sm text-slate-500">
@@ -311,6 +326,11 @@ export function VisitCheckInSheet({
         defaultRegion={defaultRegion}
         onClose={() => setPickerOpen(false)}
         onPick={(centerId) => {
+          if (centerId !== selectedCenterId) {
+            stopCamera()
+            setPhotoDataUrl(null)
+            setCameraError(null)
+          }
           setSelectedCenterId(centerId)
           setPickerOpen(false)
         }}

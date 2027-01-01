@@ -481,7 +481,7 @@ export const inspectionVisits = pgTable('inspection_visits', {
   gpsLng: decimal('gps_lng', { precision: 11, scale: 7 }),
   gpsAccuracyM: integer('gps_accuracy_m'),
   distanceM: integer('distance_m'),
-  geofenceStatus: text('geofence_status').notNull().default('INSIDE'), // INSIDE | OUTSIDE
+  geofenceStatus: text('geofence_status').notNull().default('INSIDE'), // INSIDE, OUTSIDE, WEAK_GPS, OTHER_CENTRE, NO_GPS, CENTRE_LOCATION_UNAVAILABLE
   photoId: text('photo_id').references(() => evidencePhotos.id, { onDelete: 'set null' }),
   visitedAt: timestamp('visited_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
