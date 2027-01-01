@@ -10,6 +10,9 @@ export interface PickerCenter {
   name: string
   code?: string | null
   region?: string | null
+  lat?: number | null
+  lng?: number | null
+  radius?: number | null
 }
 
 interface SchoolPickerSheetProps {

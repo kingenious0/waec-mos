@@ -1,5 +1,6 @@
 'use client'
 
+import { visitVerificationLabel } from '@/lib/field/visit-verification'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Camera, History, Loader2 } from 'lucide-react'
 
@@ -109,7 +110,7 @@ export function MyHistory() {
                     : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                 }`}
               >
-                {v.geofenceStatus === 'INSIDE' ? 'Inside' : 'Outside'}
+                {visitVerificationLabel(v.geofenceStatus)}
               </span>
             </li>
           ))}

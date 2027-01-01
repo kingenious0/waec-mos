@@ -279,6 +279,16 @@ describe('Phase 2 route authorization matrix', () => {
     expect(res.status).toBe(403)
   })
 
+  it('officers cannot bypass photo evidence via retired tap-only or shift check-in endpoints', async () => {
+    const cookie = seedAuth(officerUserA)
+    const checkin = await import('@/app/api/field/checkin/route')
+    const arrival = await import('@/app/api/field/arrival/route')
+    const res = await checkin.POST(req('/api/field/checkin', 'POST', { cookie, body: { officerId: officerUserA.id, action: 'CHECK_IN' } }))
+    expect(res.status).toBe(422)
+    const tap = await arrival.POST(req('/api/field/arrival', 'POST', { cookie, body: { action: 'confirm' } }))
+    expect(tap.status).toBe(422)
+  })
+
   it('officer report forces the reporter to the caller (cannot impersonate)', async () => {
     const cookie = seedAuth(officerUserA)
     const incidents = await import('@/app/api/incidents/route')

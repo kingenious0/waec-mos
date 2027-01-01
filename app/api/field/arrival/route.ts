@@ -5,12 +5,15 @@ import { recordAuditLog } from '@/lib/db/audit'
 import { canActOnOfficer } from '@/lib/field/team-access'
 import { isPresentReason } from '@/lib/field/present-reasons'
 import { getServerUser, roleKind } from '@/lib/auth/guard'
-import { desc, eq, and, sql } from 'drizzle-orm'
+import { resolveOfficerCentre, resolveOfficerVenue } from '@/lib/field/officer-centre'
+import { verifyVisit } from '@/lib/field/visit-verification'
+import { desc, eq, and, sql, gte } from 'drizzle-orm'
 import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 
 const actionSchema = z.object({
+  centerId: z.string().min(1).optional(),
   action: z.enum(['detect_arrival', 'detect_departure', 'confirm', 'done', 'mark_present']),
   lat: z.number().finite().optional(),
   lng: z.number().finite().optional(),
@@ -27,7 +30,6 @@ const actionSchema = z.object({
 
 const ARRIVAL_DWELL_MINUTES = 2
 const ACCURACY_SOLID_M = 30
-const ACCURACY_WEAK_M = 100
 
 function todayGmt() {
   return new Date().toISOString().slice(0, 10)
@@ -104,28 +106,7 @@ async function monitoredWindow(officerId: string) {
  * where an officer was meant to be with where they actually turned up.
  */
 async function resolveTodayCenterId(officerId: string): Promise<string | null> {
-  if (!db) return null
-  const today = todayGmt()
-
-  const plan = await db
-    .select({ centerId: schema.dailySchoolAssignments.centerId })
-    .from(schema.dailySchoolAssignments)
-    .where(
-      and(
-        eq(schema.dailySchoolAssignments.officerId, officerId),
-        eq(schema.dailySchoolAssignments.date, today)
-      )
-    )
-    .limit(1)
-  if (plan[0]?.centerId) return plan[0].centerId
-
-  const deployment = await db
-    .select({ centerId: schema.officerDeployments.centerId })
-    .from(schema.officerDeployments)
-    .where(eq(schema.officerDeployments.officerId, officerId))
-    .orderBy(desc(schema.officerDeployments.updatedAt))
-    .limit(1)
-  return deployment[0]?.centerId || null
+  return (await resolveOfficerCentre(officerId, todayGmt(), true))?.centerId || null
 }
 
 export async function GET(request: Request) {
@@ -195,6 +176,7 @@ export async function POST(request: Request) {
     }
     const {
       action,
+      centerId,
       lat,
       lng,
       accuracyM,
@@ -235,24 +217,27 @@ export async function POST(request: Request) {
         )
       }
 
+      const currentCentreId = await resolveTodayCenterId(requestedOfficerId)
       const latest = await db
-        .select({ id: schema.arrivalEvents.id, confirmedAt: schema.arrivalEvents.confirmedAt })
+        .select({ id: schema.arrivalEvents.id, centerId: schema.arrivalEvents.centerId,
+          kind: schema.arrivalEvents.kind, confirmedAt: schema.arrivalEvents.confirmedAt })
         .from(schema.arrivalEvents)
         .where(
           and(
             eq(schema.arrivalEvents.officerId, requestedOfficerId),
-            eq(schema.arrivalEvents.kind, 'ARRIVAL')
+            gte(schema.arrivalEvents.serverTime, new Date(`${today}T00:00:00.000Z`))
           )
         )
         .orderBy(desc(schema.arrivalEvents.serverTime))
         .limit(1)
 
       const note = `leader-marked:${reason || 'command'}`
-      if (latest[0]?.confirmedAt) {
+      const matching = latest[0]?.kind === 'ARRIVAL' && latest[0].centerId === currentCentreId
+      if (matching && latest[0]?.confirmedAt) {
         return NextResponse.json({ ok: true, alreadyPresent: true })
       }
 
-      if (latest[0]) {
+      if (matching && latest[0]) {
         await db
           .update(schema.arrivalEvents)
           .set({ confirmedAt: now, source: 'leader', note })
@@ -261,7 +246,7 @@ export async function POST(request: Request) {
         await db.insert(schema.arrivalEvents).values({
           id: `evt-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
           officerId: requestedOfficerId,
-          centerId: await resolveTodayCenterId(requestedOfficerId),
+          centerId: currentCentreId,
           kind: 'ARRIVAL',
           phoneTime: now,
           serverTime: now,
@@ -294,16 +279,29 @@ export async function POST(request: Request) {
       if (lat == null || lng == null) {
         return NextResponse.json({ error: 'lat/lng required' }, { status: 400 })
       }
-      const accuracy = typeof accuracyM === 'number' ? accuracyM : 100
-      if (accuracy > ACCURACY_WEAK_M) {
-        return NextResponse.json({ error: 'GPS too weak to arrive anyone — wait for a better fix.' }, { status: 422 })
+      const accuracy = typeof accuracyM === 'number' ? accuracyM : null
+      const venue = await resolveOfficerVenue(caller.id, today, true)
+      if (accuracy === null || !venue || (centerId && centerId !== venue.centerId) ||
+          phoneAt.toISOString().slice(0, 10) !== today ||
+          verifyVisit({ id: venue.centerId, lat: venue.lat, lng: venue.lng, radius: venue.radiusMeters },
+            venue.centerId, { lat, lng, accuracyM }).needsReview) {
+        return NextResponse.json({ error: 'Location or school could not be verified. Submit a photo visit for review.' }, { status: 422 })
+      }
+      const [latest] = await db.select({
+        id: schema.arrivalEvents.id, kind: schema.arrivalEvents.kind,
+        centerId: schema.arrivalEvents.centerId, accuracyTier: schema.arrivalEvents.accuracyTier,
+      }).from(schema.arrivalEvents).where(and(eq(schema.arrivalEvents.officerId, caller.id),
+        gte(schema.arrivalEvents.serverTime, new Date(`${today}T00:00:00.000Z`))))
+        .orderBy(desc(schema.arrivalEvents.serverTime)).limit(1)
+      if (latest?.kind === 'ARRIVAL' && latest.centerId === venue.centerId) {
+        return NextResponse.json({ ok: true, arrival: { id: latest.id, tier: latest.accuracyTier } })
       }
       const tier = accuracy <= ACCURACY_SOLID_M ? 'solid' : 'weak'
       const id = `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       await db.insert(schema.arrivalEvents).values({
         id,
         officerId: caller.id,
-        centerId: await resolveTodayCenterId(caller.id),
+        centerId: venue.centerId,
         assignmentId: null,
         kind: 'ARRIVAL',
         phoneTime: phoneAt,
@@ -318,50 +316,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, arrival: { id, tier } })
     }
 
-    // ---------- Confirm "I'm here" — the single human tap ----------
+    // Retire the old tap-only route; current field clients must submit a
+    // photo visit. Leaders/command retain the explicit mark_present workflow.
     if (action === 'confirm') {
-      const latest = await db
-        .select()
-        .from(schema.arrivalEvents)
-        .where(and(eq(schema.arrivalEvents.officerId, caller.id), eq(schema.arrivalEvents.kind, 'ARRIVAL')))
-        .orderBy(desc(schema.arrivalEvents.serverTime))
-        .limit(1)
-      if (latest[0]) {
-        await db
-          .update(schema.arrivalEvents)
-          .set({ confirmedAt: now })
-          .where(eq(schema.arrivalEvents.id, latest[0].id))
-      } else {
-        // No auto-detection arrived — treat the tap itself as the arrival.
-        const id = `evt-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`
-        await db.insert(schema.arrivalEvents).values({
-          id,
-          officerId: caller.id,
-          centerId: await resolveTodayCenterId(caller.id),
-          kind: 'ARRIVAL',
-          phoneTime: phoneAt,
-          serverTime: now,
-          accuracyM: accuracyM != null ? Math.round(accuracyM) : null,
-          source: 'officer',
-          accuracyTier: 'solid',
-          confirmedAt: now,
-          note: 'tap-only-confirm',
-        })
-      }
-      await recordAuditLog({
-        actorId: caller.id,
-        actorName: caller.name || 'Field officer',
-        actorRole: caller.role,
-        action: 'ARRIVAL_CONFIRMED',
-        entityType: 'arrival_events',
-        entityId: caller.id,
-        details: { message: `${caller.name} confirmed on site` },
-      })
-      return NextResponse.json({ ok: true, confirmed: true })
+      return NextResponse.json({ error: 'Use the photo check-in to confirm your arrival.' }, { status: 422 })
     }
 
     // ---------- Detect departure / "I'm done" ----------
     if (action === 'done' || action === 'detect_departure') {
+      if (centerId && (centerId !== await resolveTodayCenterId(caller.id) || phoneAt.toISOString().slice(0, 10) !== today)) {
+        return NextResponse.json({ error: 'Departure belongs to an earlier school or day. Contact Regional Command to reconcile it.' }, { status: 422 })
+      }
       const duringPaper = window?.inSessionNow === true
       const id = `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       await db.insert(schema.arrivalEvents).values({

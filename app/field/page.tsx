@@ -18,6 +18,8 @@ import { ReportButton } from '@/components/field/ReportButton'
 import { IncidentReportSheet } from '@/components/field/IncidentReportSheet'
 import { OfflineBanner } from '@/components/field/OfflineBanner'
 import { TodaySchoolCard, type TeamMemberPlan } from '@/components/field/TodaySchoolCard'
+import type { PickerCenter } from '@/components/field/SchoolPickerSheet'
+import { visitVerificationLabel } from '@/lib/field/visit-verification'
 import { VisitCheckInSheet } from '@/components/field/VisitCheckInSheet'
 import { MyHistory } from '@/components/field/MyHistory'
 import { useFeatureFlags } from '@/components/system/FeatureFlagProvider'
@@ -69,6 +71,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 interface FieldVenue {
+  id?: string
   name: string
   code: string
   zone: string
@@ -143,6 +146,7 @@ export default function FieldPage() {
     lng: number
     accuracy: number
     speedKmh: number
+    fixAt: number
   } | null>(null)
   const [gpsStatus, setGpsStatus] = useState<'searching' | 'active' | 'denied' | 'off'>('searching')
   const [activeDetection, setActiveDetection] = useState<DetectionMode>(() => detectionMode())
@@ -167,7 +171,7 @@ export default function FieldPage() {
   const [isSosActive, setIsSosActive] = useState<boolean>(false)
   const [refreshIntervalMs, setRefreshIntervalMs] = useState<number>(10000)
   const [centerOptions, setCenterOptions] = useState<
-    { id: string; name: string; code?: string | null; region?: string | null }[]
+    PickerCenter[]
   >([])
   const [teamMembers, setTeamMembers] = useState<TeamMemberPlan[] | null>(null)
   const [teamBusy, setTeamBusy] = useState<boolean>(false)
@@ -259,10 +263,10 @@ export default function FieldPage() {
 
   // Real GPS watcher. Web = foreground only. APK = native foreground service
   // that keeps streaming fixes while the officer walks between exam halls.
-  const applyFix = useCallback((lat: number, lng: number, accuracy: number, speedKmh: number) => {
+  const applyFix = useCallback((lat: number, lng: number, accuracy: number, speedKmh: number, fixAt: number) => {
     setDeviceGpsActive(true)
     setGpsStatus('active')
-    setLiveCoords({ lat, lng, accuracy, speedKmh })
+    setLiveCoords({ lat, lng, accuracy, speedKmh, fixAt })
   }, [])
 
   const startGpsWatch = useCallback(() => {
@@ -292,7 +296,7 @@ export default function FieldPage() {
               lng: last.longitude,
               atMs: last.timestamp,
             }
-            applyFix(last.latitude, last.longitude, last.accuracy, 0)
+            applyFix(last.latitude, last.longitude, last.accuracy, 0, last.timestamp)
           }
           if (cancelled) return
 
@@ -312,7 +316,7 @@ export default function FieldPage() {
               lng: fix.longitude,
               atMs: fix.timestamp,
             }
-            applyFix(fix.latitude, fix.longitude, fix.accuracy, speedKmh)
+            applyFix(fix.latitude, fix.longitude, fix.accuracy, speedKmh, fix.timestamp)
           })
           if (cancelled) {
             void listener?.remove()
@@ -362,6 +366,7 @@ export default function FieldPage() {
           pos.coords.longitude,
           Math.round(pos.coords.accuracy),
           speedKmh,
+          pos.timestamp,
         )
       },
       (err) => {
@@ -404,6 +409,7 @@ export default function FieldPage() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy),
+          fixAt: pos.timestamp,
           speedKmh:
             typeof pos.coords.speed === 'number' &&
             !Number.isNaN(pos.coords.speed) &&
@@ -545,13 +551,16 @@ export default function FieldPage() {
       const res = await fetch('/api/centers')
       if (!res.ok) return
       const data = await res.json()
-      const all: { id: string; name: string; code?: string | null; region?: string | null }[] =
+      const all: PickerCenter[] =
         Array.isArray(data.centers)
           ? data.centers.map((c: any) => ({
               id: c.id,
               name: c.name,
               code: c.code || null,
               region: c.regionName || null,
+              lat: typeof c.lat === 'number' ? c.lat : null,
+              lng: typeof c.lng === 'number' ? c.lng : null,
+              radius: typeof c.radius === 'number' ? c.radius : null,
             }))
           : []
       // The picker itself filters by the group's region (with a show-all
@@ -644,7 +653,7 @@ export default function FieldPage() {
           showToast('error', data.error || 'Could not mark present.')
           return
         }
-        showToast('success', 'Recorded with your name and reason. HQ will see it as unconfirmed.')
+        showToast('success', 'Recorded with your name and reason as a manual attendance confirmation.')
         void fetchTeam()
         void fetchAssignment(true)
       } catch {
@@ -858,6 +867,9 @@ export default function FieldPage() {
     return Math.round(R * c)
   }
 
+  // Cached native fixes and a denied GPS watcher are not current presence proof.
+  const gpsFresh = Boolean(liveCoords && gpsStatus === 'active' &&
+    Math.abs(Date.now() - liveCoords.fixAt) <= 120_000)
   let effectiveUserLat: number | undefined = undefined
   let effectiveUserLng: number | undefined = undefined
   let distanceMeters: number | null = null
@@ -873,7 +885,7 @@ export default function FieldPage() {
         activeVenue.lat,
         activeVenue.lng,
       )
-      isInside = distanceMeters <= geofenceRadius
+      isInside = gpsFresh && distanceMeters <= geofenceRadius
     }
   }
 
@@ -886,6 +898,7 @@ export default function FieldPage() {
     async (action: 'detect_arrival' | 'done', venueId?: string) => {
       const payload = {
         action,
+        centerId: venueId,
         lat: liveCoords?.lat,
         lng: liveCoords?.lng,
         accuracyM: liveCoords?.accuracy,
@@ -919,30 +932,34 @@ export default function FieldPage() {
   )
 
   useEffect(() => {
-    const venueId = activeVenue?.code || 'none'
-    if (!activeVenue || liveCoords === null || distanceMeters === null) {
+    const venueId = activeVenue?.id || activeVenue?.code || 'none'
+    if (!activeVenue || liveCoords === null || !gpsFresh || distanceMeters === null) {
       insideSinceRef.current = null
       return
     }
     const inside = distanceMeters <= geofenceRadius
     if (inside) {
-      if (insideSinceRef.current === null) insideSinceRef.current = Date.now()
+      if (insideSinceRef.current === null) {
+        insideSinceRef.current = Date.now()
+        departurePostedRef.current = ''
+      }
       const dwellMs = Date.now() - insideSinceRef.current
       const key = `${new Date().toISOString().slice(0, 10)}:${venueId}`
       if (dwellMs >= 120_000 && arrivalPostedRef.current !== key) {
         arrivalPostedRef.current = key
-        void postArrival('detect_arrival', venueId)
+        void postArrival('detect_arrival', activeVenue.id)
       }
       return
     }
     const wasInside = insideSinceRef.current !== null
     if (wasInside && departurePostedRef.current !== venueId) {
       departurePostedRef.current = venueId
-      void postArrival('done', venueId)
+      arrivalPostedRef.current = ''
+      void postArrival('done', activeVenue.id)
     }
     insideSinceRef.current = null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveCoords, activeVenue, distanceMeters, geofenceRadius, postArrival])
+  }, [liveCoords, gpsFresh, activeVenue, distanceMeters, geofenceRadius, postArrival])
 
   const statusCardState: StatusCardState = isCheckedIn
     ? 'checked-in'
@@ -1315,8 +1332,10 @@ export default function FieldPage() {
   // re-checks the geofence, matches the timetable paper and snapshots names.
   const handleSubmitVisit = useCallback(
     async (centerId: string, photoDataUrl: string) => {
-      if (!session?.userId || !liveCoords || visitBusy) return
+      if (!session?.userId || visitBusy) return
       setVisitBusy(true)
+      const currentFix = liveCoords && gpsStatus === 'active' &&
+        Math.abs(Date.now() - liveCoords.fixAt) <= 120_000 ? liveCoords : null
       try {
         const res = await fetch('/api/field/inspections', {
           method: 'POST',
@@ -1324,9 +1343,9 @@ export default function FieldPage() {
           credentials: 'include',
           body: JSON.stringify({
             centerId,
-            lat: liveCoords.lat,
-            lng: liveCoords.lng,
-            accuracyM: liveCoords.accuracy,
+            lat: currentFix?.lat ?? null,
+            lng: currentFix?.lng ?? null,
+            accuracyM: currentFix?.accuracy == null ? undefined : Math.round(currentFix.accuracy),
             photoDataUrl,
           }),
         })
@@ -1336,12 +1355,13 @@ export default function FieldPage() {
           return
         }
         setVisitOpen(false)
-        showToast(
-          'success',
-          data.visit?.matchedExamPaper
-            ? `Visit recorded — ${data.visit.matchedExamPaper}`
-            : 'Visit recorded. Thank you.',
-        )
+        if (data.visit?.needsReview) {
+          showToast('success', `Visit submitted for command review. ${visitVerificationLabel(data.visit.geofenceStatus)}. Attendance not confirmed.`)
+        } else if (!data.visit?.arrivalConfirmed) {
+          showToast('error', 'Photo visit recorded, but attendance confirmation was not verified. Contact Regional Command.')
+        } else {
+          showToast('success', 'Visit recorded and arrival confirmed.')
+        }
         announceDataChanged()
         void fetchAssignment(true)
         void fetchTeam()
@@ -1351,7 +1371,7 @@ export default function FieldPage() {
         setVisitBusy(false)
       }
     },
-    [session?.userId, liveCoords, visitBusy, showToast, fetchAssignment, fetchTeam],
+    [session?.userId, liveCoords, gpsStatus, visitBusy, showToast, fetchAssignment, fetchTeam],
   )
 
   // Officer chooses their OWN school for the roster date (verbal dispatch:
@@ -1682,7 +1702,13 @@ export default function FieldPage() {
             )}
             {confirmationNotice}
             {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
+            {!isCheckedIn && !isAssignmentLoading && (!isInside || !activeVenue) && (
+              <button type="button" onClick={() => setVisitOpen(true)}
+                className="h-11 w-full rounded-xl border border-amber-500/30 text-sm font-semibold text-amber-200 bg-amber-500/5 hover:bg-amber-500/10">
+                Submit visit for review
+              </button>
+            )}
+            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && isInside && Boolean(activeVenue) && (
               <button
                 type="button"
                 onClick={() => setVisitOpen(true)}
@@ -1727,7 +1753,7 @@ export default function FieldPage() {
             <div className="min-w-0 flex-1">
               <CheckInButton
                 isInside={isInside && Boolean(activeVenue)}
-                distanceMeters={distanceMeters}
+                distanceMeters={gpsFresh ? distanceMeters : null}
                 geofenceRadius={geofenceRadius}
                 isCheckedIn={isCheckedIn}
                 hasAssignedCentre={Boolean(activeVenue)}
@@ -1789,7 +1815,13 @@ export default function FieldPage() {
           <div className="sticky bottom-0 z-20 space-y-2.5 rounded-xl border border-[#1A2035] bg-[#0A0D18] p-3">
             {confirmationNotice}
             {photoRequestBanner}
-            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && (
+            {!isCheckedIn && !isAssignmentLoading && (!isInside || !activeVenue) && (
+              <button type="button" onClick={() => setVisitOpen(true)}
+                className="h-11 w-full rounded-xl border border-amber-500/30 text-sm font-semibold text-amber-200 bg-amber-500/5 hover:bg-amber-500/10">
+                Submit visit for review
+              </button>
+            )}
+            {pendingArrival && !pendingArrival.confirmed && !isCheckedIn && isInside && Boolean(activeVenue) && (
               <button
                 type="button"
                 onClick={() => setVisitOpen(true)}
@@ -1800,7 +1832,7 @@ export default function FieldPage() {
             )}
             <CheckInButton
               isInside={isInside && Boolean(activeVenue)}
-              distanceMeters={distanceMeters}
+              distanceMeters={gpsFresh ? distanceMeters : null}
               geofenceRadius={geofenceRadius}
               isCheckedIn={isCheckedIn}
               hasAssignedCentre={Boolean(activeVenue)}
@@ -1831,13 +1863,13 @@ export default function FieldPage() {
         open={visitOpen}
         centers={centerOptions}
         initialCenterId={
-          assignment.plan?.centerId ||
+          assignment.plan?.centerId || activeVenue?.id ||
           centerOptions.find((c) => c.id && c.code && activeVenue && c.code === activeVenue.code)?.id ||
           null
         }
         defaultRegion={session?.region || undefined}
         gps={
-          liveCoords
+          liveCoords && gpsFresh
             ? {
                 lat: liveCoords.lat,
                 lng: liveCoords.lng,

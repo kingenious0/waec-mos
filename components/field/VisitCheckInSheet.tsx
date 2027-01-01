@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import { verifyVisit, visitVerificationLabel } from '@/lib/field/visit-verification'
 import { useDialogFocus } from '@/hooks/use-dialog-focus'
 import { Camera, Check, Loader2, MapPin, RefreshCw, X } from 'lucide-react'
 import {
@@ -140,7 +141,8 @@ export function VisitCheckInSheet({
   }
 
   const selectedCenter = centers.find((c) => c.id === selectedCenterId) || null
-  const canSubmit = Boolean(selectedCenter && photoDataUrl && gps && !busy)
+  const verification = selectedCenter ? verifyVisit(selectedCenter, initialCenterId || null, gps) : null
+  const canSubmit = Boolean(selectedCenter && photoDataUrl && !busy)
 
   if (!open) return null
 
@@ -208,24 +210,20 @@ export function VisitCheckInSheet({
           {/* GPS status */}
           <div>
             <p className="mb-1.5 text-sm font-semibold text-slate-300">Your location</p>
-            {gps ? (
-              <p
-                className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
-                  gps.inside
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                }`}
-                role="status"
-              >
-                {gps.inside
-                  ? `Inside the check-in area${gps.distanceM !== null ? ` · ${formatDistance(gps.distanceM)}` : ''}`
-                  : `Outside the boundary${gps.distanceM !== null ? ` · ${formatDistance(gps.distanceM)} — move closer if you can` : ''}`}
-              </p>
+            {verification ? (
+              <div role="status" className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
+                verification.needsReview
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+              }`}>
+                <p>{verification.needsReview ? visitVerificationLabel(verification.status) : 'Inside the check-in area'}
+                  {verification.distanceM !== null ? ` · ${formatDistance(verification.distanceM)}` : ''}</p>
+                {verification.needsReview && (
+                  <p className="mt-1 text-xs">Your photo visit will be recorded for command review. It will not confirm your attendance automatically.</p>
+                )}
+              </div>
             ) : (
-              <p className="flex items-center gap-2 rounded-xl border border-[#2A3048] bg-[#0A0D17] px-3 py-2.5 text-sm text-slate-400" role="status">
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                Finding your location…
-              </p>
+              <p className="text-sm text-slate-400" role="status">Choose the school to check its location.</p>
             )}
           </div>
 
@@ -278,7 +276,7 @@ export function VisitCheckInSheet({
                     <button
                       type="button"
                       onClick={() => void startCamera()}
-                      disabled={starting}
+                      disabled={starting || !selectedCenter || busy}
                       className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#2A3048] bg-[#131823] px-4 text-base font-semibold text-white hover:bg-[#1A2035] disabled:opacity-50 cursor-pointer"
                     >
                       {starting ? (
@@ -311,7 +309,7 @@ export function VisitCheckInSheet({
             ) : (
               <Check className="size-5" aria-hidden="true" />
             )}
-            {busy ? 'Saving your visit…' : 'Submit check-in'}
+            {busy ? 'Saving your visit…' : verification?.needsReview ? 'Submit for command review' : 'Submit check-in'}
           </button>
           {!photoDataUrl && (
             <p className="text-center text-sm text-slate-500">
@@ -328,6 +326,11 @@ export function VisitCheckInSheet({
         defaultRegion={defaultRegion}
         onClose={() => setPickerOpen(false)}
         onPick={(centerId) => {
+          if (centerId !== selectedCenterId) {
+            stopCamera()
+            setPhotoDataUrl(null)
+            setCameraError(null)
+          }
           setSelectedCenterId(centerId)
           setPickerOpen(false)
         }}

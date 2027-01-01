@@ -1,5 +1,6 @@
 'use client'
 
+import { visitVerificationLabel } from '@/lib/field/visit-verification'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, FileJson, FileText, History, Loader2 } from 'lucide-react'
 import { formatRegionLabel } from '@/lib/region-name'
@@ -17,6 +18,7 @@ interface Visit {
   schoolCode: string | null
   matchedExamPaper: string | null
   sessionSlot: string | null
+  gpsAccuracyM?: number | null
   distanceM: number | null
   geofenceStatus: string
   photoId: string | null
@@ -90,6 +92,7 @@ export function HistoryPanel() {
   const [district, setDistrict] = useState('')
   const [groupId, setGroupId] = useState('')
   const [officerId, setOfficerId] = useState('')
+  const [reviewOnly, setReviewOnly] = useState(false)
 
   // Region filter works on visit snapshot names; resolve selected id → name.
   const regionNameById = useMemo(() => {
@@ -108,8 +111,9 @@ export function HistoryPanel() {
     if (district) params.set('district', district)
     if (groupId) params.set('groupId', groupId)
     if (officerId) params.set('officerId', officerId)
+    if (reviewOnly) params.set('reviewOnly', '1')
     return params.toString()
-  }, [operationId, dateFrom, dateTo, effectiveRegionName, district, groupId, officerId])
+  }, [operationId, dateFrom, dateTo, effectiveRegionName, district, groupId, officerId, reviewOnly])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -329,6 +333,10 @@ export function HistoryPanel() {
             </select>
           </label>
         </div>
+        <label className="flex items-center gap-2 text-sm text-amber-200">
+          <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} />
+          Show only visits requiring command review
+        </label>
         {effectiveRegionName && (
           <p className="text-xs text-slate-500">
             Filtering visits in {formatRegionLabel(effectiveRegionName)}.
@@ -418,9 +426,10 @@ export function HistoryPanel() {
                               : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                           }`}
                         >
-                          {v.geofenceStatus === 'INSIDE' ? 'Inside' : 'Outside'}
+                          {visitVerificationLabel(v.geofenceStatus)}
                           {v.distanceM !== null ? ` · ${v.distanceM} m` : ''}
                         </span>
+                        {v.gpsAccuracyM != null && <span className="block text-xs text-slate-400">GPS ±{v.gpsAccuracyM} m</span>}
                       </td>
                     </tr>
                   ))}

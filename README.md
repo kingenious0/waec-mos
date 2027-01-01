@@ -125,7 +125,18 @@ Open [http://localhost:3000](http://localhost:3000) with your browser.
 Officers record the school agreed with their leader or assigned by Regional Command.
 At the centre, the officer confirms the check-in with GPS coordinates and a live
 school photo captured in the app. The server records the geofence result, arrival
-time and matched examination paper. The normal check-in camera does not offer
+time and matched examination paper. A normal check-in requires today's agreed
+school, a location inside that school's perimeter, a GPS accuracy report no
+worse than 100 m, and a live photo. Only the current matching arrival is
+confirmed; a valid visit before automatic detection creates its own arrival.
+Outside-boundary, different/unassigned school, weak or unavailable GPS, and
+unavailable centre locations can be submitted explicitly for command review.
+These retain the visit and photo in History & Audit (with a review-only filter)
+without confirming attendance automatically. The existing manual attendance
+workflow remains available to authorized group leaders and command.
+The normal check-in button remains location-gated; the separate review option
+allows exceptions. A change of school requires a fresh photo.
+The normal check-in camera does not offer
 gallery uploads. The document grants same-origin camera access only on `/field`;
 field navigation loads that document explicitly. Microphone access remains blocked. This is additional evidence, not an independent guarantee of
 camera or GPS authenticity.

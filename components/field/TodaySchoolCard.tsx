@@ -32,7 +32,7 @@ export interface TeamMemberPlan {
     assignedByRole?: string | null
     assignedByName?: string | null
   } | null
-  arrival: { at: string | null; confirmedAt: string | null; accuracyTier: string | null } | null
+  arrival: { centerId?: string | null; at: string | null; confirmedAt: string | null; accuracyTier: string | null } | null
   departure: { at: string | null; duringPaper: boolean } | null
 }
 
@@ -81,6 +81,12 @@ function tomorrowGmtString(): string {
 }
 
 function StatusLine({ member }: { member: TeamMemberPlan }) {
+  if (member.planned && member.arrival && member.arrival.centerId !== undefined &&
+      member.arrival.centerId !== member.planned.centerId) {
+    return <span className="inline-flex items-center gap-1.5 text-amber-300">
+      <TriangleAlert className="size-3.5 shrink-0" /> Arrival recorded for another school
+    </span>
+  }
   if (member.arrival?.confirmedAt) {
     return (
       <span className="inline-flex items-center gap-1.5 text-emerald-400">
